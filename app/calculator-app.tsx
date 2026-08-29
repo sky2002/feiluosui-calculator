@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+/* oxlint-disable jsx-a11y/control-has-associated-label -- 对展开详情表格行的误报；实际按钮均有可访问名称。 */
+
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Activity, AlertTriangle, Check, ChevronDown, ChevronRight, Download, GripHorizontal, Plus, RotateCcw, Settings2, Snowflake, Trash2, Upload } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -23,36 +25,33 @@ const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 });
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 
+function loadInitialState() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (saved) {
+      const parsed = normalizeSavedState(JSON.parse(saved));
+      if (parsed) return parsed;
+    }
+  } catch { /* 坏配置回退默认 */ }
+  return makeSavedState(copy(DEFAULT_BUILD), copy(ROTATIONS), 'stable-3-iai', 'stable');
+}
+
 export function CalculatorApp() {
-  const [build, setBuild] = useState<BuildConfig>(() => copy(DEFAULT_BUILD));
-  const [rotations, setRotations] = useState<RotationPreset[]>(() => copy(ROTATIONS));
-  const [selectedRotationId, setSelectedRotationId] = useState<RotationId>('stable-3-iai');
-  const [phase, setPhase] = useState<RotationPhase>('stable');
+  const [initialState] = useState(loadInitialState);
+  const [build, setBuild] = useState<BuildConfig>(() => initialState.build);
+  const [rotations, setRotations] = useState<RotationPreset[]>(() => initialState.rotations);
+  const [selectedRotationId, setSelectedRotationId] = useState<RotationId>(() => initialState.selectedRotationId);
+  const [phase, setPhase] = useState<RotationPhase>(() => initialState.selectedPhase);
   const [selectedActionId, setSelectedActionId] = useState<string | null>(null);
   const [audit, setAudit] = useState<HitAudit | null>(null);
   const [expandedHitId, setExpandedHitId] = useState<string | null>(null);
   const [configActor, setConfigActor] = useState<ActorId | null>(null);
-  const [ready, setReady] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
-      if (saved) {
-        const parsed = normalizeSavedState(JSON.parse(saved));
-        if (parsed) {
-          setBuild(parsed.build); setRotations(parsed.rotations); setSelectedRotationId(parsed.selectedRotationId); setPhase(parsed.selectedPhase);
-        }
-      }
-    } catch { /* 坏配置回退默认 */ }
-    setReady(true);
-  }, []);
-  useEffect(() => {
-    if (!ready) return;
     const saved = makeSavedState(build, rotations, selectedRotationId, phase);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
-    if (JSON.stringify(saved.rotations) !== JSON.stringify(rotations)) setRotations(saved.rotations);
-  }, [build, rotations, selectedRotationId, phase, ready]);
+  }, [build, rotations, selectedRotationId, phase]);
 
   const rotation = rotations.find((item) => item.id === selectedRotationId) ?? rotations[0];
   const result = useMemo(() => simulate(build, rotation), [build, rotation]);
@@ -116,7 +115,7 @@ export function CalculatorApp() {
     <header className="sticky top-0 z-30 border-b border-white/8 bg-background/88 backdrop-blur-xl">
       <div className="mx-auto flex max-w-[1560px] flex-wrap items-center justify-between gap-3 px-4 py-3 lg:px-7">
         <div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl border border-cyan-200/20 bg-cyan-300/10 text-cyan-200"><Snowflake className="size-5" /></span><div><p className="eyebrow">WUWA ROTATION LAB</p><h1 className="text-base font-semibold">绯洛穗循环轴伤害计算器</h1></div></div>
-        <div className="flex items-center gap-2"><Badge variant="outline" className="border-cyan-200/15 bg-cyan-300/5 text-cyan-100">本地 3.6.4 动作帧</Badge><input ref={fileInput} className="hidden" type="file" accept="application/json" onChange={(event) => importConfig(event.target.files?.[0]).catch((error) => alert(error.message))} /><Button size="sm" variant="outline" onClick={() => fileInput.current?.click()}><Upload />导入</Button><Button size="sm" variant="outline" onClick={exportConfig}><Download />导出</Button><Button size="icon-sm" variant="ghost" title="重置" onClick={resetAll}><RotateCcw /></Button></div>
+        <div className="flex items-center gap-2"><Badge variant="outline" className="border-cyan-200/15 bg-cyan-300/5 text-cyan-100">本地 3.6.4 动作帧</Badge><input ref={fileInput} className="hidden" type="file" accept="application/json" onChange={(event) => importConfig(event.target.files?.[0]).catch((error) => alert(error.message))} /><Button size="sm" variant="outline" onClick={() => fileInput.current?.click()}><Upload />导入</Button><Button size="sm" variant="outline" onClick={exportConfig}><Download />导出</Button><Button size="icon-sm" variant="ghost" title="重置" aria-label="重置配置" onClick={resetAll}><RotateCcw /></Button></div>
       </div>
     </header>
 
@@ -137,7 +136,7 @@ export function CalculatorApp() {
           <div className="mb-4 grid gap-3 rounded-xl border border-cyan-200/12 bg-cyan-200/[0.025] p-3 md:grid-cols-[auto_1fr_auto] md:items-center"><div className="flex rounded-lg border border-white/8 bg-black/15 p-1"><Button size="sm" variant={phase === 'stable' ? 'default' : 'ghost'} onClick={() => { setPhase('stable'); setSelectedActionId(null); setExpandedHitId(null); }}>稳定循环轴</Button><Button size="sm" variant={phase === 'startup' ? 'default' : 'ghost'} onClick={() => { setPhase('startup'); setSelectedActionId(null); setExpandedHitId(null); }}>首次启动轴</Button></div><div><div className="flex flex-wrap items-center gap-2"><p className="text-sm font-medium">当前显示：{phase === 'stable' ? '继承上一轮状态的稳定循环' : '从初始状态开始的首次启动'}</p><Badge variant="outline" className="border-cyan-200/20 text-cyan-100">轴尾雪锈 {phaseSnowRustStacks}/3</Badge></div><p className="mt-1 text-[11px] text-muted-foreground">{phaseActions.length} 段操作 · {phaseHits.length} 个伤害事件；时间轴、资源表和逐命中审计会一起切换。</p></div><div className="text-right"><p className="text-[10px] text-muted-foreground">当前轴期望总伤</p><p className="font-mono text-lg text-cyan-100">{number.format(phaseTotalExpected)}</p></div></div>
           <div className="mb-4 rounded-xl border border-white/8 bg-black/10 p-3"><div className="mb-3 flex items-center justify-between gap-3"><div><div className="flex flex-wrap items-center gap-2"><p className="text-sm font-medium">技能库</p><Badge variant="outline" className="border-cyan-200/20 text-cyan-100">当前编辑：{phase === 'startup' ? '首次启动轴' : '稳定循环轴'}</Badge><Badge variant="outline">另一轴 {phase === 'startup' ? rotation.actions.length : rotation.startupActions.length} 段</Badge></div><p className="mt-1 text-[11px] text-muted-foreground">拖到时间轴插入，或点 + 加到轴尾；按 Wiki 拆成玩家可操作段，自动被动伤害不混进操作 hit 数。</p></div><Button size="sm" variant="outline" onClick={() => finishAutoLayout(reflowScheduledActions(phaseActions, build.timing))}>按派生帧重排</Button></div><div className="grid gap-3 lg:grid-cols-3">{ACTOR_ORDER.map((actorId) => <div key={actorId}><div className="mb-1.5 flex items-center gap-2"><p className="text-xs font-semibold" style={{ color: ACTORS[actorId].color }}>{ACTORS[actorId].name}</p><span className="font-mono text-[9px] text-muted-foreground">{SKILL_LIBRARY[actorId].length} 段</span></div><div className="flex max-h-56 flex-wrap gap-1.5 overflow-auto pr-1">{SKILL_LIBRARY[actorId].map((key) => { const action = ACTIONS[key]; const autoHits = action.triggeredHits?.length ?? 0; return <button key={key} draggable onDragStart={(event) => event.dataTransfer.setData('text/library-action', key)} onClick={() => addLibraryAction(key)} className="group flex items-center gap-1 rounded-md border border-white/8 bg-white/[0.025] px-2 py-1 text-left text-[10px] hover:border-cyan-200/25 hover:bg-cyan-200/[0.04]" title={`${action.source ?? ''}\n占轴${actionTimelineAdvance(key)}F / 召唤或动作结束${action.durationFrames}F`}><span>{action.label}（{action.hits.length} hit{autoHits ? ` + ${autoHits}自动` : ''}）</span><Plus className="size-3 opacity-50 group-hover:opacity-100" /></button>; })}</div></div>)}</div></div>
           <VerticalTimeline actions={phaseActions} actionAudits={phaseActionAudits} invalidActionIds={phaseInvalidActionIds} selectedActionId={selectedActionId} onSelect={setSelectedActionId} onDropAt={dropActionAt} />
-          {selectedAction && selectedActionDefinition && (() => { const action = selectedActionDefinition; const logicalHits = action.hits.map((hit) => selectedAction.startFrame + Math.max(0, hit.offsetFrames - (action.timeStopFrames ?? 0))); return <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-cyan-200/10 bg-cyan-200/[0.035] p-3 text-xs"><span className="font-medium">{action.label}</span><Badge variant="outline">{action.input ?? action.category ?? '动作'}</Badge><Label htmlFor="action-frame" className="text-muted-foreground">手动起始帧</Label><Input id="action-frame" className="h-8 w-24" type="number" value={selectedAction.startFrame} onChange={(event) => updateActionFrame(selectedAction.id, Number(event.target.value))} /><span className="text-muted-foreground">占轴 {actionTimelineAdvance(action.key)}F / 动作或召唤物结束 {action.durationFrames}F / 操作命中：{logicalHits.join('、') || '无'}</span>{action.triggeredHits?.length ? <Badge variant="outline">另有 {action.triggeredHits.length} 次自动被动伤害</Badge> : null}{action.timeStopFrames && <Badge variant="outline">时停 {action.timeStopFrames}F · 显示宽度≥{action.visualMinFrames ?? 0}F</Badge>}<Button className="ml-auto" size="icon-sm" variant="ghost" title="删除动作" onClick={removeSelectedAction}><Trash2 /></Button></div>; })()}
+          {selectedAction && selectedActionDefinition && (() => { const action = selectedActionDefinition; const logicalHits = action.hits.map((hit) => selectedAction.startFrame + Math.max(0, hit.offsetFrames - (action.timeStopFrames ?? 0))); return <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-cyan-200/10 bg-cyan-200/[0.035] p-3 text-xs"><span className="font-medium">{action.label}</span><Badge variant="outline">{action.input ?? action.category ?? '动作'}</Badge><Label htmlFor="action-frame" className="text-muted-foreground">手动起始帧</Label><Input id="action-frame" className="h-8 w-24" type="number" value={selectedAction.startFrame} onChange={(event) => updateActionFrame(selectedAction.id, Number(event.target.value))} /><span className="text-muted-foreground">占轴 {actionTimelineAdvance(action.key)}F / 动作或召唤物结束 {action.durationFrames}F / 操作命中：{logicalHits.join('、') || '无'}</span>{action.triggeredHits?.length ? <Badge variant="outline">另有 {action.triggeredHits.length} 次自动被动伤害</Badge> : null}{action.timeStopFrames && <Badge variant="outline">时停 {action.timeStopFrames}F · 显示宽度≥{action.visualMinFrames ?? 0}F</Badge>}<Button className="ml-auto" size="icon-sm" variant="ghost" title="删除动作" aria-label="删除动作" onClick={removeSelectedAction}><Trash2 /></Button></div>; })()}
           <ResourceAuditTable audits={phaseActionAudits} resourceStart={phaseResourceStart} resourceEnd={phaseResourceEnd} onSelect={setSelectedActionId} />
           <div className="mt-3 flex flex-wrap gap-2">{result.issues.map((issue) => <Badge key={issue.code} variant="outline" className={issue.level === 'error' ? 'border-red-300/30 text-red-200' : 'border-amber-300/30 text-amber-200'}>{issue.level === 'error' && <AlertTriangle />}{issue.message}</Badge>)}{phaseInvalidActionIds.length === 0 && <Badge variant="outline" className="border-emerald-300/25 text-emerald-200"><Check />当前{phase === 'startup' ? '启动轴' : '循环轴'}资源与命中帧校验通过</Badge>}</div>
         </CardContent></Card>
@@ -245,7 +244,7 @@ function ActorConfigDialog({ actorId, build, setBuild, onClose }: { actorId: Act
   const selectedActorId: ActorId = actorId;
   const actorBuild = build.actors[selectedActorId]; const actor = ACTORS[selectedActorId];
   function updateEcho(index: number, patch: Partial<(typeof actorBuild.echoes)[number]>) { const echoes = actorBuild.echoes.map((echo, i) => i === index ? { ...echo, ...patch } : echo); setBuild({ ...build, actors: { ...build.actors, [selectedActorId]: { ...actorBuild, echoes } } }); }
-  return <Dialog open onOpenChange={(open) => !open && onClose()}><DialogContent className="max-h-[88vh] max-w-4xl overflow-hidden"><DialogHeader><DialogTitle>{actor.name} · 声骸配置</DialogTitle><DialogDescription>{actor.sonata} · 主声骸 {actor.mainEcho}。副词条默认留空，每件最多5条。</DialogDescription></DialogHeader><ScrollArea className="max-h-[68vh] pr-4"><div className="space-y-3">{actorBuild.echoes.map((echo, index) => <div key={echo.id} className="rounded-xl border border-white/8 bg-white/[0.025] p-3"><div className="flex items-center gap-3"><Badge>{echo.cost}C</Badge><span className="text-xs text-muted-foreground">第{index + 1}件</span><select className="native-control ml-auto" value={echo.mainStat} onChange={(event) => updateEcho(index, { mainStat: event.target.value as MainStatId })}>{MAIN_STAT_OPTIONS[echo.cost].map((option) => <option key={option} value={option}>{MAIN_STAT_LABELS[option]}</option>)}</select></div><div className="mt-3 space-y-2">{echo.substats.map((roll, rollIndex) => <div key={`${roll.id}-${rollIndex}`} className="grid grid-cols-[1fr_130px_34px] gap-2"><select className="native-control" value={roll.id} onChange={(event) => { const id = event.target.value as SubstatId; updateEcho(index, { substats: echo.substats.map((item, i) => i === rollIndex ? { id, value: SUBSTAT_OPTIONS[id].values[0] } : item) }); }}>{Object.entries(SUBSTAT_OPTIONS).map(([id, option]) => <option key={id} value={id}>{option.label}</option>)}</select><select className="native-control" value={roll.value} onChange={(event) => updateEcho(index, { substats: echo.substats.map((item, i) => i === rollIndex ? { ...item, value: Number(event.target.value) } : item) })}>{SUBSTAT_OPTIONS[roll.id].values.map((value) => <option key={value} value={value}>{value}{SUBSTAT_OPTIONS[roll.id].unit === 'percent' ? '%' : ''}</option>)}</select><Button size="icon-sm" variant="ghost" onClick={() => updateEcho(index, { substats: echo.substats.filter((_, i) => i !== rollIndex) })}>×</Button></div>)}{echo.substats.length < 5 && <Button size="sm" variant="outline" onClick={() => updateEcho(index, { substats: [...echo.substats, { id: 'critical_rate', value: SUBSTAT_OPTIONS.critical_rate.values[0] }] })}>添加副词条</Button>}</div></div>)}</div></ScrollArea></DialogContent></Dialog>;
+  return <Dialog open onOpenChange={(open) => !open && onClose()}><DialogContent className="max-h-[88vh] max-w-4xl overflow-hidden"><DialogHeader><DialogTitle>{actor.name} · 声骸配置</DialogTitle><DialogDescription>{actor.sonata} · 主声骸 {actor.mainEcho}。副词条默认留空，每件最多5条。</DialogDescription></DialogHeader><ScrollArea className="max-h-[68vh] pr-4"><div className="space-y-3">{actorBuild.echoes.map((echo, index) => <div key={echo.id} className="rounded-xl border border-white/8 bg-white/[0.025] p-3"><div className="flex items-center gap-3"><Badge>{echo.cost}C</Badge><span className="text-xs text-muted-foreground">第{index + 1}件</span><select className="native-control ml-auto" value={echo.mainStat} onChange={(event) => updateEcho(index, { mainStat: event.target.value as MainStatId })}>{MAIN_STAT_OPTIONS[echo.cost].map((option) => <option key={option} value={option}>{MAIN_STAT_LABELS[option]}</option>)}</select></div><div className="mt-3 space-y-2">{echo.substats.map((roll, rollIndex) => <div key={`${roll.id}-${rollIndex}`} className="grid grid-cols-[1fr_130px_34px] gap-2"><select className="native-control" value={roll.id} onChange={(event) => { const id = event.target.value as SubstatId; updateEcho(index, { substats: echo.substats.map((item, i) => i === rollIndex ? { id, value: SUBSTAT_OPTIONS[id].values[0] } : item) }); }}>{Object.entries(SUBSTAT_OPTIONS).map(([id, option]) => <option key={id} value={id}>{option.label}</option>)}</select><select className="native-control" value={roll.value} onChange={(event) => updateEcho(index, { substats: echo.substats.map((item, i) => i === rollIndex ? { ...item, value: Number(event.target.value) } : item) })}>{SUBSTAT_OPTIONS[roll.id].values.map((value) => <option key={value} value={value}>{value}{SUBSTAT_OPTIONS[roll.id].unit === 'percent' ? '%' : ''}</option>)}</select><Button size="icon-sm" variant="ghost" aria-label={`删除第${rollIndex + 1}条副词条`} onClick={() => updateEcho(index, { substats: echo.substats.filter((_, i) => i !== rollIndex) })}>×</Button></div>)}{echo.substats.length < 5 && <Button size="sm" variant="outline" onClick={() => updateEcho(index, { substats: [...echo.substats, { id: 'critical_rate', value: SUBSTAT_OPTIONS.critical_rate.values[0] }] })}>添加副词条</Button>}</div></div>)}</div></ScrollArea></DialogContent></Dialog>;
 }
 
 function AuditDialog({ audit, onClose }: { audit: HitAudit | null; onClose: () => void }) {
@@ -264,5 +263,5 @@ function StatPill({ label, value }: { label: string; value: string }) { return <
 function PanelValue({ label, value }: { label: string; value: string }) { return <div><p className="text-muted-foreground">{label}</p><p className="mt-1 font-mono text-white/90">{value}</p></div>; }
 function CompareValue({ label, value }: { label: string; value: string }) { return <div><p className="text-muted-foreground">{label}</p><p className="mt-1 font-mono text-sm">{value}</p></div>; }
 function AuditValue({ label, value }: { label: string; value: string }) { return <div className="rounded-lg border border-white/7 bg-white/[0.025] p-2"><p className="text-[10px] text-muted-foreground">{label}</p><p className="mt-1 font-mono text-sm">{value}</p></div>; }
-function NumberField({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) { return <div><Label className="text-[10px] text-muted-foreground">{label}</Label><Input className="mt-1 h-8 px-2" type="number" min={0} value={value} onChange={(event) => onChange(Math.max(0, Number(event.target.value)))} /></div>; }
+function NumberField({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) { const id = useId(); return <div><Label htmlFor={id} className="text-[10px] text-muted-foreground">{label}</Label><Input id={id} className="mt-1 h-8 px-2" type="number" min={0} value={value} onChange={(event) => onChange(Math.max(0, Number(event.target.value)))} /></div>; }
 function Contribution({ actorId, value, share }: { actorId: ActorId; value: number; share: number }) { const actor = ACTORS[actorId]; return <div><div className="mb-2 flex items-end justify-between"><div><p className="font-medium">{actor.name}</p><p className="font-mono text-xs text-muted-foreground">{number.format(value)}</p></div><span className="font-mono text-sm">{pct(share)}</span></div><div className="h-1.5 rounded-full bg-white/5"><div className="h-full rounded-full" style={{ width: `${share * 100}%`, backgroundColor: actor.color }} /></div></div>; }
