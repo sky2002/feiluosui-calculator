@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BUILD } from '@/src/data/team';
 import { ACTIONS, ROTATIONS, SKILL_LIBRARY } from '@/src/data/rotations';
-import { actionTimelineAdvance } from './timeline';
+import { actionTimelineAdvance, auditActionResources, emptyResources, rotationCycleFrames } from './timeline';
 import {
   calculateDirectDamage,
   calculateFrostbiteDamage,
   calculateHarmonyDestructionDamage,
+  buildPanel,
   compareRotations,
   critExpectedMultiplier,
   defenseMultiplier,
@@ -37,15 +38,21 @@ describe('基础伤害乘区', () => {
 });
 
 describe('霜渐独立公式', () => {
-  it('10层和13层倍率与社区实测参考值一致', () => {
-    expect(calculateFrostbiteDamage({ statusMv: 2.0377 }).damage).toBeCloseTo(2925.3200246786637, 8);
-    expect(calculateFrostbiteDamage({ statusMv: 4.0753 }).damage).toBeCloseTo(5850.496489460154, 8);
+  it('10层和13层倍率按工作簿逐段向上取整', () => {
+    expect(calculateFrostbiteDamage({ statusMv: 2.0377 }).damage).toBe(2926);
+    expect(calculateFrostbiteDamage({ statusMv: 4.0753 }).damage).toBe(5851);
   });
 
   it('吃减抗和状态加深，但不接收暴击/攻击/无视防御参数', () => {
-    expect(calculateFrostbiteDamage({ statusMv: 2.0377, resistance: 0.12 }).damage).toBeCloseTo(3217.8520271465295, 8);
-    expect(calculateFrostbiteDamage({ statusMv: 2.0377, amplify: 0.3 }).damage).toBeCloseTo(3802.9160320822625, 8);
-    expect(calculateFrostbiteDamage({ statusMv: 1.02, amplify: 0.3 }).damage).toBeCloseTo(1903.604236503856, 8);
+    expect(calculateFrostbiteDamage({ statusMv: 2.0377, resistance: 0.12 }).damage).toBe(3218);
+    expect(calculateFrostbiteDamage({ statusMv: 2.0377, amplify: 0.3 }).damage).toBe(3803);
+    expect(calculateFrostbiteDamage({ statusMv: 1.02, amplify: 0.3 }).damage).toBe(1904);
+  });
+
+  it('不同来源的异常伤害专项加深在同一乘区内相加', () => {
+    const result = calculateFrostbiteDamage({ statusMv: 2.0377, amplify: 0.6 + 0.2 + 0.6 });
+    expect(result.amplifyMultiplier).toBeCloseTo(2.4, 12);
+    expect(result.damage).toBe(Math.ceil(2925.3200246786637 * 2.4));
   });
 });
 
@@ -88,6 +95,29 @@ describe('预设轴', () => {
     expect(SKILL_LIBRARY.hiyuki).not.toContain('hiyuki_3a');
   });
 
+  it('默认社区输出配装遵循截图的双暴、两条攻击、两条增伤和两条充能', () => {
+    for (const actorId of ['hiyuki', 'lucilla'] as const) {
+      const rolls = DEFAULT_BUILD.actors[actorId].echoes.flatMap((echo) => echo.substats);
+      const damageId = actorId === 'hiyuki' ? 'resonance_liberation_damage_bonus' : 'normal_attack_damage_bonus';
+      expect(rolls.filter((item) => item.id === 'critical_rate' && item.value === 8.1)).toHaveLength(5);
+      expect(rolls.filter((item) => item.id === 'critical_damage' && item.value === 16.2)).toHaveLength(5);
+      expect(rolls.filter((item) => item.id === 'attack_bonus' && item.value === 8.6)).toHaveLength(2);
+      expect(rolls.filter((item) => item.id === damageId && item.value === 8.6)).toHaveLength(2);
+      expect(rolls.filter((item) => item.id === 'resonance_efficiency')).toHaveLength(2);
+    }
+  });
+
+  it('面板明确计入43311固定攻击350，并完整拆解攻击与双暴来源', () => {
+    const panel = buildPanel(DEFAULT_BUILD, 'hiyuki');
+    expect(panel.baseAttack).toBe(1050);
+    expect(panel.flatAttack).toBe(350);
+    expect(panel.breakdown.flatAttack.map((item) => item.value)).toEqual([150, 100, 100]);
+    expect(panel.attack).toBeCloseTo(panel.baseAttack * (1 + panel.attackPct) + panel.flatAttack, 10);
+    expect(panel.breakdown.attackPct.reduce((sum, item) => sum + item.value, 0)).toBeCloseTo(panel.attackPct, 12);
+    expect(panel.breakdown.critRate.reduce((sum, item) => sum + item.value, 0)).toBeCloseTo(panel.critRate, 12);
+    expect(panel.breakdown.critDamage.reduce((sum, item) => sum + item.value, 0)).toBeCloseTo(panel.critDamage, 12);
+  });
+
   it('谐度破坏按角色武器类型列入技能库，并按全局时停只占1帧', () => {
     const keys = ['hiyuki_harmony_destruction', 'lucilla_harmony_destruction', 'suisui_harmony_destruction'] as const;
     expect(ACTIONS[keys[0]].label).toBe('谐度破坏·迅刀');
@@ -120,6 +150,8 @@ describe('预设轴', () => {
   it('补齐的关键分支保留 Wiki 倍率与玩家操作 hit 数', () => {
     expect(ACTIONS.hiyuki_prequest_a4.hits.map((item) => item.mv)).toEqual(Array(5).fill(0.2993));
     expect(ACTIONS.hiyuki_prequest_a5.hits.map((item) => item.mv)).toEqual([0.1217, 1.0947]);
+    expect(ACTIONS.hiyuki_prequest_a4.hits.reduce((sum, item) => sum + (item.frostApplications ?? 0), 0)).toBe(1);
+    expect(ACTIONS.hiyuki_prequest_a5.hits.reduce((sum, item) => sum + (item.frostApplications ?? 0), 0)).toBe(1);
     expect(ACTIONS.lucilla_normal_a3_bad.hits[0].mv).toBe(1.5955);
     expect(ACTIONS.lucilla_normal_a3_good.hits[0].mv).toBe(2.3527);
     expect(ACTIONS.suisui_normal_a4.hits).toHaveLength(6);
@@ -128,9 +160,44 @@ describe('预设轴', () => {
 
   it('启动轴和稳定轴分开，稳定轮从穗穗变奏接濯雨时开始', () => {
     const rotation = ROTATIONS[0];
-    expect(rotation.startupActions[0].actionKey).toBe('suisui_normal_a1');
-    expect(rotation.actions.slice(0, 3).map((item) => item.actionKey)).toEqual(['suisui_intro', 'suisui_rain_a1', 'suisui_rain_a2']);
+    expect(rotation.startupActions.slice(0, 9).map((item) => item.actionKey)).toEqual([
+      'suisui_normal_a1', 'suisui_normal_a2', 'suisui_normal_a3', 'suisui_awaken',
+      'suisui_rain_skill', 'suisui_rain_a1', 'suisui_rain_a2', 'suisui_rain_a3', 'suisui_rain_ba4',
+    ]);
+    expect(rotation.actions.slice(0, 6).map((item) => item.actionKey)).toEqual([
+      'suisui_intro', 'suisui_rain_skill', 'suisui_rain_a1', 'suisui_rain_a2', 'suisui_rain_a3', 'suisui_rain_ba4',
+    ]);
     expect(rotation.actions.some((item) => item.actionKey === 'hiyuki_normal_a1')).toBe(false);
+  });
+
+  it('见心命中后插入迅刀谐破，并按派生规则直接衔接预求身第3段', () => {
+    const actions = ROTATIONS[0].actions;
+    const liberationIndex = actions.findIndex((item) => item.actionKey === 'hiyuki_liberation_1');
+    expect(actions.slice(liberationIndex, liberationIndex + 3).map((item) => item.actionKey)).toEqual([
+      'hiyuki_liberation_1', 'hiyuki_harmony_destruction', 'hiyuki_prequest_a3',
+    ]);
+    const liberation = actions[liberationIndex];
+    const harmony = actions[liberationIndex + 1];
+    expect(harmony.startFrame).toBe(liberation.startFrame + 1);
+    const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
+    const liberationHit = result.hits.find((hit) => hit.actionId === liberation.id && hit.damageClass === 'direct')!;
+    const harmonyHit = result.hits.find((hit) => hit.actionId === harmony.id && hit.damageClass === 'harmony')!;
+    expect(liberationHit.frame).toBeLessThan(harmonyHit.frame);
+  });
+
+  it('默认轴按A3→双E→双居合→A123→A12居合→枯霜→归刃，并保留轴尾常世身E', () => {
+    const rotation = ROTATIONS[0];
+    const harmonyIndex = rotation.actions.findIndex((item) => item.actionKey === 'hiyuki_harmony_destruction');
+    expect(rotation.actions.slice(harmonyIndex + 1, harmonyIndex + 13).map((item) => item.actionKey)).toEqual([
+      'hiyuki_prequest_a3', 'hiyuki_skill_ground', 'hiyuki_skill_air',
+      'hiyuki_iai', 'hiyuki_iai',
+      'hiyuki_prequest_a1', 'hiyuki_prequest_a2', 'hiyuki_prequest_a3',
+      'hiyuki_prequest_a1', 'hiyuki_prequest_a2', 'hiyuki_iai', 'hiyuki_heavy_frost',
+    ]);
+    expect(rotation.actions.some((item) => item.actionKey === 'hiyuki_prequest_a4' || item.actionKey === 'hiyuki_prequest_a5')).toBe(false);
+    expect(rotation.actions.slice(-3).map((item) => item.actionKey)).toEqual([
+      'hiyuki_liberation_2', 'hiyuki_skill_normal', 'hiyuki_outro',
+    ]);
   });
 
   it('三人的召唤声骸均为0帧占轴，但仍保留召唤物命中', () => {
@@ -178,7 +245,8 @@ describe('预设轴', () => {
     const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
     const startupHiyukiIntro = ROTATIONS[0].startupActions.find((item) => item.actionKey === 'hiyuki_intro')!;
     const direct = result.startupHits.find((item) => item.actionId === startupHiyukiIntro.id && item.damageClass === 'direct')!;
-    const frost = result.startupHits.find((item) => item.actionId === startupHiyukiIntro.id && item.damageClass === 'frostbite' && item.hitLabel === '霜渐·附加1')!;
+    const frost = result.startupHits.find((item) => item.actionId === startupHiyukiIntro.id && item.damageClass === 'frostbite'
+      && item.hitLabel.includes('霜冻（替换霜渐）'))!;
     const stableFirstHit = result.hits.find((item) => item.actionId === ROTATIONS[0].actions[0].id)!;
 
     expect(direct.snowRustStacks).toBe(2);
@@ -189,14 +257,32 @@ describe('预设轴', () => {
     expect(frost.debuffDetails.find((item) => item.id === 'hiyuki-rust-frost')?.label).toContain('雪锈3层');
   });
 
-  it('只有至少两层雪锈且绯雪在前台时才追加102%霜冻', () => {
+  it('霜渐在绯雪编队时替换为按当前上限倍率结算的霜冻，且只有至少两层雪锈并前台时追加102%', () => {
     const rotation = structuredClone(ROTATIONS[0]);
     rotation.startupActions = [{ id: 'rust-one', actionKey: 'hiyuki_normal_a3', startFrame: 0 }];
     rotation.startupCycleFrames = 120;
     const result = simulate(DEFAULT_BUILD, rotation);
 
     expect(result.startupSnowRustStacks).toBe(1);
-    expect(result.startupHits.some((item) => item.hitLabel === '霜结·额外102%')).toBe(false);
+    const frost = result.startupHits.find((item) => item.damageClass === 'frostbite')!;
+    expect(frost.mv).toBe(2.0377);
+    expect(frost.hitLabel).toContain('霜冻（替换霜渐）');
+    expect(result.startupHits.some((item) => item.hitLabel === '霜冻·雪锈额外102%')).toBe(false);
+  });
+
+  it('稳定轮霜冻按10/13层当前上限结算，霜渐与霜冻专项加深在同区相加', () => {
+    const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
+    const baseFrostHits = result.hits.filter((item) => item.damageClass === 'frostbite'
+      && item.hitLabel !== '霜冻·雪锈额外102%');
+    expect(baseFrostHits.every((item) => item.mv === 2.0377 || item.mv === 4.0753)).toBe(true);
+    expect(baseFrostHits.some((item) => item.mv === 2.0377)).toBe(true);
+    expect(baseFrostHits.some((item) => item.mv === 4.0753)).toBe(true);
+
+    const fullyAmplified = baseFrostHits.find((item) => ['lucilla-outro', 'hiyuki-weapon-frost', 'hiyuki-rust-frost']
+      .every((id) => item.debuffDetails.some((effect) => effect.id === id)))!;
+    expect(fullyAmplified.amplifyMultiplier).toBeCloseTo(2.4, 12);
+    expect(fullyAmplified.formulaParts.find((part) => part.zone === '加深区')?.expression)
+      .toBe('1 + 1.4000（同一专项加深区相加）');
   });
 
   it('胶卷只由洛瑟菈以外的当前登场角色附加霜渐时触发', () => {
@@ -210,7 +296,8 @@ describe('预设轴', () => {
     expect(filmHits.every((item) => !lucillaActionIds.has(item.actionId))).toBe(true);
     expect(filmHits.every((item) => {
       const trigger = ROTATIONS[0].actions.find((action) => action.id === item.actionId);
-      return trigger && ACTIONS[trigger.actionKey].actorId !== 'lucilla';
+      return trigger && ACTIONS[trigger.actionKey].actorId !== 'lucilla'
+        && item.actorId === ACTIONS[trigger.actionKey].actorId;
     })).toBe(true);
   });
 
@@ -229,13 +316,13 @@ describe('预设轴', () => {
     expect(result.resourceEndState.suisui.resonanceEnergy).toBeCloseTo(result.resourceStartState.suisui.resonanceEnergy, 8);
   });
 
-  it('重击·枯霜按整段停表处理，但默认轴位置本轮保持不重排', () => {
+  it('重击·枯霜按动作表150F整段停表并只推进1个战斗计时帧', () => {
     const action = ACTIONS.hiyuki_heavy_frost;
     expect(action.deriveFrame).toBe(150);
-    expect(action.timeStopFrames).toBe(149);
-    expect(action.deriveFrame - action.timeStopFrames!).toBe(1);
+    expect(action.timeStopFrames).toBe(150);
+    expect(actionTimelineAdvance(action.key)).toBe(1);
     const heavyIndex = ROTATIONS[0].actions.findIndex((item) => item.actionKey === 'hiyuki_heavy_frost');
-    expect(ROTATIONS[0].actions[heavyIndex + 1].startFrame - ROTATIONS[0].actions[heavyIndex].startFrame).toBe(150);
+    expect(ROTATIONS[0].actions[heavyIndex + 1].startFrame - ROTATIONS[0].actions[heavyIndex].startFrame).toBe(1);
   });
   it.each(ROTATIONS)('$name 的总伤等于逐事件之和，DPS=总伤/墙钟', (rotation) => {
     const result = simulate(DEFAULT_BUILD, rotation);
@@ -243,6 +330,25 @@ describe('预设轴', () => {
     expect(result.totalExpected).toBeCloseTo(sum, 8);
     expect(result.dps).toBeCloseTo(result.totalExpected / result.cycleSeconds, 8);
     expect(result.valid).toBe(true);
+  });
+
+  it('循环时长从用户编辑后的动作位置实时派生，不读取旧cycleFrames锚点', () => {
+    const edited = structuredClone(ROTATIONS[0]);
+    const staleCycleFrames = edited.cycleFrames;
+    edited.actions.at(-1)!.startFrame += 300;
+    const result = simulate(DEFAULT_BUILD, edited);
+    expect(result.cycleFrames).toBe(rotationCycleFrames(edited.actions));
+    expect(result.cycleFrames).toBe(staleCycleFrames + 300);
+    expect(result.cycleSeconds).toBeCloseTo(result.cycleFrames / DEFAULT_BUILD.timing.fps, 12);
+  });
+
+  it('新默认循环轴由最后一次延奏输入结束于1600F，不额外补120F空白尾巴', () => {
+    const rotation = ROTATIONS[0];
+    const result = simulate(DEFAULT_BUILD, rotation);
+    expect(rotation.actions.at(-1)).toMatchObject({ actionKey: 'hiyuki_outro', startFrame: 1599 });
+    expect(rotationCycleFrames(rotation.actions)).toBe(1600);
+    expect(result.cycleFrames).toBe(1600);
+    expect(result.cycleSeconds).toBeCloseTo(26.6666666667, 8);
   });
 
   it('只在有效轴中选更高DPS', () => {
@@ -282,6 +388,130 @@ describe('预设轴', () => {
     expect(mist.modifier.attackPct).toBeCloseTo(0.5, 8);
   });
 
+  it('栖霞饮露由润物、延奏补发与三次翾舞真实刷新，并覆盖绯雪直伤', () => {
+    const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
+    expect(ROTATIONS[0].effectRules.some((effect) => effect.id === 'suisui-weapon')).toBe(false);
+    const windows = result.effects.filter((effect) => effect.label === '栖霞饮露·全队攻击20%');
+    expect(windows.map((effect) => [effect.startFrame, effect.endFrame])).toEqual([[60, 360], [367, 1720]]);
+    const hiyukiHits = result.hits.filter((hit) => hit.actorId === 'hiyuki'
+      && hit.damageClass === 'direct' && hit.activeEffects.includes('栖霞饮露·全队攻击20%'));
+    expect(hiyukiHits.length).toBeGreaterThan(60);
+    expect(result.triggerAudits.filter((trigger) => trigger.label.match(/^翾舞\d·治疗/))).toHaveLength(3);
+    expect(windows.at(-1)?.endFrame).toBe(1720);
+    expect(result.triggerAudits.some((trigger) => trigger.label === '栖霞饮露·全队攻击20%结束' && trigger.frame === 1720)).toBe(false);
+    for (const hit of result.hits) {
+      expect(hit.buffDetails.filter((effect) => effect.label === '栖霞饮露·全队攻击20%').length).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('栖霞饮露回复8协奏服从20秒ICD', () => {
+    const actions = [{ id: 'suisui-lib', actionKey: 'suisui_liberation', startFrame: 0 }];
+    const initial = {
+      hiyuki: emptyResources('hiyuki'),
+      lucilla: emptyResources('lucilla'),
+      suisui: emptyResources('suisui'),
+    };
+    const ready = auditActionResources(actions, undefined, initial, false, 0, 600);
+    const cooldown = auditActionResources(actions, undefined, initial, false, 300, 600);
+    expect(ready.audits[0].changes.some((change) => change.label.includes('回复8点协奏'))).toBe(true);
+    expect(ready.audits[0].after.concerto - cooldown.audits[0].after.concerto).toBe(8);
+    expect(cooldown.audits[0].changes.some((change) => change.label.includes('回复8点协奏'))).toBe(false);
+  });
+
+  it('烟岚只在实际消耗霜渐时刷新，重明照影同名不叠加', () => {
+    const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
+    const mistTriggers = result.triggerAudits.filter((trigger) => trigger.label === '烟岚触发');
+    expect(mistTriggers).toHaveLength(4);
+    expect(mistTriggers.every((trigger) => trigger.detail.includes('实际消耗'))).toBe(true);
+    expect(result.effects.find((effect) => effect.id === 'mist')?.endFrame).toBe(mistTriggers.at(-1)!.frame + 360);
+    for (const hit of result.hits) {
+      expect(hit.buffDetails.filter((effect) => effect.label.startsWith('重明照影·')).length).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('1600F循环会继承上一轮剩余落雪，并在本轮解放命中时准确清除', () => {
+    const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
+    const intro = result.hits.find((hit) => hit.actionName === '变奏·霜锋' && hit.damageClass === 'direct')!;
+    expect(intro.buffDetails.some((effect) => effect.id === 'hiyuki-snow')).toBe(true);
+    const clears = result.triggerAudits.filter((trigger) => trigger.label === '解放伤害清除【落雪】');
+    expect(clears).toHaveLength(1);
+    expect(clears[0].frame).toBeGreaterThan(intro.frame);
+    const snowHits = result.hits.filter((hit) => hit.actorId === 'hiyuki'
+      && hit.buffDetails.some((effect) => effect.id === 'hiyuki-snow'));
+    expect(snowHits.length).toBeGreaterThan(0);
+    expect(snowHits[0].frame).toBe(intro.frame);
+    expect(clears[0].frame).toBeGreaterThan(snowHits[0].frame);
+  });
+
+  it('通用直伤加深不进入霜渐公式，穗穗技能使用攻击缩放', () => {
+    const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
+    const frost = result.hits.find((hit) => hit.damageClass === 'frostbite' && hit.frame > 367)!;
+    expect(frost.buffDetails.some((effect) => effect.label.includes('渌水盈盈'))).toBe(false);
+    const skill = result.hits.find((hit) => hit.actionName === '共鸣技能·濯雨时' && hit.damageClass === 'direct')!;
+    expect(skill.scaler).toBeLessThan(result.panels.suisui.hp);
+    expect(skill.scaler).toBeGreaterThan(result.panels.suisui.attack);
+    expect(ACTIONS.suisui_rain_skill.hits.every((hit) => hit.scaleStat !== 'hp')).toBe(true);
+  });
+
+  it('分段审计在来源、分类和整轮三层均保持普通/全暴击/期望伤害守恒', () => {
+    const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
+    for (const segment of result.segments) {
+      for (const metric of ['totalNormal', 'totalCrit', 'totalExpected'] as const) {
+        expect(segment[metric]).toBeCloseTo(segment.groups.reduce((sum, group) => sum + group[metric], 0), 8);
+        for (const group of segment.groups) {
+          expect(group[metric]).toBeCloseTo(group.sources.reduce((sum, source) => sum + source[metric], 0), 8);
+          expect(group[metric]).toBeCloseTo(group.hits.reduce((sum, hit) => sum + (metric === 'totalNormal' ? hit.normalDamage : metric === 'totalCrit' ? hit.critDamageValue : hit.expectedDamage), 0), 8);
+        }
+      }
+    }
+    expect(result.segments.reduce((sum, segment) => sum + segment.totalNormal, 0)).toBeCloseTo(result.totalNormal, 8);
+    expect(result.segments.reduce((sum, segment) => sum + segment.totalCrit, 0)).toBeCloseTo(result.totalCrit, 8);
+    expect(result.segments.reduce((sum, segment) => sum + segment.totalExpected, 0)).toBeCloseTo(result.totalExpected, 8);
+    const suisuiOutro = result.segments.find((segment) => segment.actionKey === 'suisui_outro')!;
+    expect(suisuiOutro.groups.find((group) => group.category === 'additional')?.sources[0].label).toBe('穗穗·后台翾舞');
+    expect(suisuiOutro.triggers.some((trigger) => trigger.label.includes('生漪'))).toBe(true);
+  });
+
+  it('直伤乘法表可回算期望伤害，并拆出动态攻击、双暴及Buff来源', () => {
+    const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
+    const hit = result.hits.find((item) => item.damageClass === 'direct' && item.actorId === 'hiyuki'
+      && item.buffDetails.some((effect) => effect.impacts.length))!;
+    const product = hit.formulaParts.reduce((value, part) => value * part.value, 1);
+    expect(product).toBeCloseTo(hit.expectedDamage, 7);
+    const scaler = hit.formulaParts.find((part) => part.zone === '缩放属性')!;
+    expect(scaler.breakdown?.map((group) => group.label)).toEqual(['基础攻击力', '攻击力百分比', '固定攻击力']);
+    expect(scaler.breakdown?.find((group) => group.label === '固定攻击力')?.items.some((item) => item.value === 150)).toBe(true);
+    const crit = hit.formulaParts.find((part) => part.zone === '暴击区')!;
+    expect(crit.breakdown?.map((group) => group.label)).toEqual(['暴击率', '暴击伤害']);
+    expect(hit.formulaParts.some((part) => part.breakdown?.some((group) => group.items.some((item) => item.source)))).toBe(true);
+  });
+
+  it('每个伤害段显示段起段尾效应层数，并逐条记录增加、满层和消耗', () => {
+    const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
+    expect(result.segments.every((segment) => Number.isInteger(segment.frostStacksAtStart)
+      && Number.isInteger(segment.frostStacksAtEnd))).toBe(true);
+    const changes = result.segments.flatMap((segment) => segment.effectStackChanges);
+    expect(changes.some((change) => change.delta > 0)).toBe(true);
+    expect(changes.some((change) => change.delta < 0)).toBe(true);
+    for (const segment of result.segments) {
+      expect(segment.frostApplied).toBe(segment.effectStackChanges.reduce((sum, change) => sum + Math.max(0, change.delta), 0));
+      expect(segment.frostConsumed).toBe(segment.effectStackChanges.reduce((sum, change) => sum + Math.max(0, -change.delta), 0));
+    }
+  });
+
+  it('角色贡献的直伤、效应与谐破三类分别和整轮事件守恒', () => {
+    const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
+    const classes = {
+      directDamage: result.hits.filter((hit) => hit.damageClass === 'direct').reduce((sum, hit) => sum + hit.expectedDamage, 0),
+      frostbiteDamage: result.hits.filter((hit) => hit.damageClass === 'frostbite').reduce((sum, hit) => sum + hit.expectedDamage, 0),
+      harmonyDamage: result.hits.filter((hit) => hit.damageClass === 'harmony').reduce((sum, hit) => sum + hit.expectedDamage, 0),
+    };
+    for (const key of Object.keys(classes) as Array<keyof typeof classes>) {
+      expect(result.contributions.reduce((sum, item) => sum + item[key], 0)).toBeCloseTo(classes[key], 8);
+    }
+    expect(Object.values(classes).reduce((sum, value) => sum + value, 0)).toBeCloseTo(result.totalExpected, 8);
+  });
+
   it('默认轮切轴先满300心念打寒簇，再合法释放见心', () => {
     const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
     const cold = result.actionAudits.find((action) => action.actionKey === 'hiyuki_cold_cluster')!;
@@ -291,11 +521,30 @@ describe('预设轴', () => {
     expect(firstLiberation.valid).toBe(true);
   });
 
-  it('默认社区配装单轮期望伤害落在可调试的250万附近', () => {
+  it('新绯雪段的三次居合、枯霜、归刃和延奏资源全部闭环', () => {
+    const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
+    const iais = result.actionAudits.filter((action) => action.actionKey === 'hiyuki_iai');
+    expect(iais).toHaveLength(3);
+    expect(iais.every((action) => action.valid && action.before.forte1 >= 100 && action.before.forte2 >= 1)).toBe(true);
+    const heavy = result.actionAudits.find((action) => action.actionKey === 'hiyuki_heavy_frost')!;
+    const liberation = result.actionAudits.find((action) => action.actionKey === 'hiyuki_liberation_2')!;
+    const outro = result.actionAudits.find((action) => action.actionKey === 'hiyuki_outro')!;
+    expect(heavy.before.forte3).toBe(3);
+    expect(heavy.after.forte4).toBe(1);
+    expect(liberation.before.resonanceEnergy).toBeGreaterThanOrEqual(125);
+    expect(liberation.before.forte4).toBe(1);
+    expect(outro.before.concerto).toBe(100);
+    expect([heavy, liberation, outro].every((action) => action.valid)).toBe(true);
+  });
+
+  it('截图标准副词条口径下锁定单轮与角色/效应拆分', () => {
     const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
     expect(result.totalExpected).toBeGreaterThan(2_000_000);
     expect(result.totalExpected).toBeLessThan(3_200_000);
-    expect(result.totalExpected).toBeCloseTo(2_341_243, -3);
+    expect(result.totalExpected).toBeCloseTo(2_396_293, -3);
+    expect(result.contributions.find((item) => item.actorId === 'hiyuki')?.directDamage).toBeCloseTo(1_215_617, -3);
+    expect(result.contributions.reduce((sum, item) => sum + item.frostbiteDamage, 0)).toBeCloseTo(747_928, -3);
+    expect(result.contributions.reduce((sum, item) => sum + item.harmonyDamage, 0)).toBeCloseTo(68_958, -3);
   });
 
   it('穗穗解放只展开领域而不虚构直接伤害', () => {

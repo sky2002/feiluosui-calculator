@@ -2,7 +2,7 @@ import { ACTIONS, ROTATIONS } from '@/src/data/rotations';
 import { DEFAULT_BUILD } from '@/src/data/team';
 import type { BuildConfig, RotationId, RotationPreset, ScheduledAction } from './types';
 
-export const SAVE_SCHEMA_VERSION = 3 as const;
+export const SAVE_SCHEMA_VERSION = 4 as const;
 export type RotationPhase = 'startup' | 'stable';
 
 export type SavedState = {
@@ -67,6 +67,32 @@ function sanitizeBuild(value: unknown) {
   } as BuildConfig;
 }
 
+function legacyCommunityBuild(attackOnEveryPiece: boolean) {
+  const legacy = copy(DEFAULT_BUILD);
+  for (const actorId of ['hiyuki', 'lucilla'] as const) {
+    const damageId = actorId === 'hiyuki' ? 'resonance_liberation_damage_bonus' : 'normal_attack_damage_bonus';
+    for (const [index, echo] of legacy.actors[actorId].echoes.entries()) {
+      echo.substats = [
+        { id: 'critical_rate', value: 8.1 },
+        { id: 'critical_damage', value: 16.2 },
+        ...(attackOnEveryPiece || index < 2 ? [{ id: 'attack_bonus' as const, value: 9.4 }] : []),
+        ...(index >= 2 && index < 4 ? [{ id: damageId as 'resonance_liberation_damage_bonus' | 'normal_attack_damage_bonus', value: 9.4 }] : []),
+        ...(index < 3 ? [{ id: 'resonance_efficiency' as const, value: 10 }] : []),
+      ];
+    }
+  }
+  return legacy;
+}
+
+function migrateExactLegacyDefaultBuild(value: unknown) {
+  const build = sanitizeBuild(value);
+  // 只迁移旧版两套内置社区配装；用户改过任意字段的配装继续原样保留。
+  const serialized = JSON.stringify(build);
+  return [legacyCommunityBuild(false), legacyCommunityBuild(true)].some((legacy) => serialized === JSON.stringify(legacy))
+    ? copy(DEFAULT_BUILD)
+    : build;
+}
+
 export function makeSavedState(
   build: BuildConfig,
   rotations: RotationPreset[],
@@ -84,14 +110,14 @@ export function makeSavedState(
 
 export function normalizeSavedState(value: unknown): SavedState | null {
   if (!isRecord(value)) return null;
-  const build = sanitizeBuild(value.build);
+  const build = migrateExactLegacyDefaultBuild(value.build);
   const selectedRotationId = ROTATIONS.some((item) => item.id === value.selectedRotationId)
     ? value.selectedRotationId as RotationId
     : ROTATIONS[0].id;
   const selectedPhase: RotationPhase = value.selectedPhase === 'startup' ? 'startup' : 'stable';
 
-  // v2 曾把完整技能/效果数据写进 localStorage。数据升级后继续使用它会产生
-  // 已删除动作和旧 Buff，因此保留配装，但把预设轴迁回当前默认版本。
+  // 旧版本可能保留没有谐破、仍含静态武器Buff的轴。数据升级后保留配装，
+  // 但把预设轴迁回当前默认版本；当前v4仍允许用户继续编辑并保存自定义轴。
   const rotations = value.schemaVersion === SAVE_SCHEMA_VERSION
     ? sanitizeCurrentRotations(value.rotations)
     : copy(ROTATIONS);

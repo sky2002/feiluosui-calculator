@@ -79,6 +79,11 @@ export function rotationEndFrame(actions: ScheduledAction[]) {
   }));
 }
 
+/** 编辑器没有独立循环锚点：轴长取当前动作实际最后输入/命中，不额外补空白尾帧。 */
+export function rotationCycleFrames(actions: ScheduledAction[]) {
+  return Math.ceil(rotationEndFrame(actions));
+}
+
 export function insertAndReflow(
   actions: ScheduledAction[],
   actionKey: string,
@@ -118,11 +123,14 @@ export function auditActionResources(
   energyRegen: Record<ActorId, number> = { hiyuki: 1, lucilla: 1, suisui: 1 },
   initialState?: Record<ActorId, ResourceVector>,
   initialIntroToken = false,
+  initialWeaponConcertoCooldownFrames = 0,
+  cycleFrames = rotationEndFrame(actions),
 ) {
   const state = Object.fromEntries(actorIds.map((id) => [id, cloneResource(initialState?.[id] ?? emptyResources(id))])) as Record<ActorId, ResourceVector>;
   const startState = cloneResourceState(state);
   const audits: ActionResourceAudit[] = [];
   let introToken = initialIntroToken;
+  let weaponConcertoReadyAt = Math.max(0, initialWeaponConcertoCooldownFrames);
   const unlocked = new Set<string>();
 
   for (const scheduled of actions) {
@@ -146,9 +154,14 @@ export function auditActionResources(
     }
 
     const valid = issues.length === 0;
+    const changes = [...(action.resourceChanges ?? [])];
     if (valid) {
       if (requirements.requiresOutro) introToken = false;
-      for (const change of action.resourceChanges ?? []) {
+      if (action.key === 'suisui_liberation' && scheduled.startFrame >= weaponConcertoReadyAt) {
+        changes.push({ frameOffset: 1, label: '栖霞饮露·回复8点协奏（20秒ICD）', concerto: 8 });
+        weaponConcertoReadyAt = scheduled.startFrame + 1200;
+      }
+      for (const change of changes) {
         for (const key of ['resonanceEnergy', 'concerto', 'forte1', 'forte2', 'forte3', 'forte4'] as const) {
           const value = change[key];
           if (!value) continue;
@@ -180,11 +193,18 @@ export function auditActionResources(
       after: cloneResource(state[actorId]),
       teamBefore,
       teamAfter: cloneResourceState(state),
-      changes: action.resourceChanges ?? [],
+      changes,
       valid,
       issues,
     });
   }
 
-  return { audits, startState, state, introToken, invalidActionIds: audits.filter((item) => !item.valid).map((item) => item.actionId) };
+  return {
+    audits,
+    startState,
+    state,
+    introToken,
+    weaponConcertoCooldownFrames: Math.max(0, weaponConcertoReadyAt - cycleFrames),
+    invalidActionIds: audits.filter((item) => !item.valid).map((item) => item.actionId),
+  };
 }

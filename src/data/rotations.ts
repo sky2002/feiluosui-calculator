@@ -27,7 +27,7 @@ export const ACTIONS: Record<string, ActionDefinition> = {
   },
   suisui_awaken: {
     key: 'suisui_awaken', actorId: 'suisui', label: '共鸣技能·醒春潮', input: 'E', category: 'skill', durationFrames: 378, deriveFrame: 72, offField: true,
-    hits: [hit('awaken', '醒春潮', 60, 0.2863, 'skill', { frostApplications: 1, scaleStat: 'hp' })],
+    hits: [hit('awaken', '醒春潮', 60, 0.2863, 'skill', { frostApplications: 1 })],
     requirements: { forte1: 120 }, resourceChanges: [{ frameOffset: 1, label: '进入濯雨时', forte1: -120, forte2: -600 }, { frameOffset: 60, label: '醒春潮命中', resonanceEnergy: 18, concerto: 27.6 }],
     resourceNotes: '消耗120水云息，进入濯雨时，附加霜渐', source: 'SkillId 1005702',
   },
@@ -49,7 +49,7 @@ export const ACTIONS: Record<string, ActionDefinition> = {
   suisui_liberation: {
     key: 'suisui_liberation', actorId: 'suisui', label: '康衢之谣', input: 'R', category: 'liberation', durationFrames: 412, deriveFrame: 258, timeStopFrames: 257, visualMinFrames: 30, offField: true,
     hits: [],
-    requirements: { resonanceEnergy: 175 }, resourceChanges: [{ frameOffset: 1, label: '释放共鸣解放/栖霞饮露回协奏', resonanceEnergy: -175, concerto: 28 }],
+    requirements: { resonanceEnergy: 175 }, resourceChanges: [{ frameOffset: 1, label: '释放共鸣解放', resonanceEnergy: -175, concerto: 20 }],
     resourceNotes: '耗能175，领域30秒，异常层数上限+3；栖霞饮露R1额外回复8协奏', source: 'SkillId 1005703 / 栖霞饮露R1',
   },
   suisui_outro: {
@@ -103,10 +103,10 @@ export const ACTIONS: Record<string, ActionDefinition> = {
     resourceNotes: '心念+200，附加霜渐', source: 'SkillId 1005206',
   },
   hiyuki_liberation_1: {
-    key: 'hiyuki_liberation_1', actorId: 'hiyuki', label: '预求我身·见心', input: 'R', category: 'liberation', durationFrames: 240, deriveFrame: 186, timeStopFrames: 185, visualMinFrames: 30, offField: true,
+    key: 'hiyuki_liberation_1', actorId: 'hiyuki', label: '预求我身·见心', input: 'R', category: 'liberation', durationFrames: 240, deriveFrame: 186, timeStopFrames: 240, visualMinFrames: 30, offField: true,
     hits: [hit('lib1', '见心', 210, 3.9762, 'liberation', { frostApplications: 4, consumesFrostStacks: 10 })],
     requirements: { requiresPreviousAction: 'hiyuki_cold_cluster' }, resourceChanges: [{ frameOffset: 1, label: '释放见心（不耗共鸣能量）', concerto: 20, forte1: 50, forte2: 3 }],
-    resourceNotes: '需要心念充足；获得3武霜，进入预求身', source: 'SkillId 1005203 / 动作表约第210帧命中',
+    resourceNotes: '需要心念充足；获得3武霜，进入预求身', source: 'SkillId 1005203 / 动作表第210帧命中、全局时停240帧',
   },
   hiyuki_3a: {
     key: 'hiyuki_3a', actorId: 'hiyuki', label: '普攻·预求身 3A', durationFrames: 142, deriveFrame: 118, offField: true,
@@ -138,7 +138,7 @@ export const ACTIONS: Record<string, ActionDefinition> = {
     resourceNotes: '寒意-100，武霜-1，淬寒+1', source: 'SkillId 1005207 / 动作约60帧',
   },
   hiyuki_heavy_frost: {
-    key: 'hiyuki_heavy_frost', actorId: 'hiyuki', label: '重击·枯霜·预求身', input: '长按A', category: 'normal', durationFrames: 150, deriveFrame: 150, timeStopFrames: 149, visualMinFrames: 30, offField: true,
+    key: 'hiyuki_heavy_frost', actorId: 'hiyuki', label: '重击·枯霜·预求身', input: '长按A', category: 'normal', durationFrames: 150, deriveFrame: 150, timeStopFrames: 150, visualMinFrames: 30, offField: true,
     hits: [...[10, 17, 24, 31, 38, 45, 52, 59].map((frame, index) => hit(`heavy-${index + 1}`, `枯霜·连斩${index + 1}`, frame, 0.1541, 'liberation')), hit('heavy-final', '枯霜·终斩', 132, 4.9305, 'liberation', { frostApplications: 1 })],
     requirements: { forte3: 3 }, resourceChanges: [{ frameOffset: 1, label: '消耗3层淬寒', forte3: -3, concerto: 10 }, { frameOffset: 132, label: '获得1点锻雪·归刃', resonanceEnergy: 8, forte4: 1 }],
     resourceNotes: '消耗3层淬寒，获得1点锻雪；整段停战斗计时，编辑轴按1F占用显示', source: 'SkillId 1005201 / 3.6.4动作表派生150F / 社区实战确认整段停表',
@@ -194,8 +194,8 @@ export const ACTIONS: Record<string, ActionDefinition> = {
   suisui_rain_skill: {
     key: 'suisui_rain_skill', actorId: 'suisui', label: '共鸣技能·濯雨时', input: 'E', category: 'skill',
     durationFrames: 107, deriveFrame: 88, offField: true,
-    hits: [25, 30, 35, 40, 45, 50].map((frame, index) => hit(`e2-${index + 1}`, `濯雨时·持续攻击${index + 1}`, frame, 0.1193, 'skill', { scaleStat: 'hp' }))
-      .concat(hit('e2-final', '濯雨时·终击', 57, 0.7158, 'skill', { scaleStat: 'hp' })),
+    hits: [25, 30, 35, 40, 45, 50].map((frame, index) => hit(`e2-${index + 1}`, `濯雨时·持续攻击${index + 1}`, frame, 0.1193, 'skill'))
+      .concat(hit('e2-final', '濯雨时·终击', 57, 0.7158, 'skill')),
     resourceChanges: [{ frameOffset: 36, label: '前台施放回复芳菲信', forte2: 100 }, { frameOffset: 57, label: '技能命中合计', resonanceEnergy: 2.27, concerto: 7.2 }],
     resourceNotes: '0链口径：前台施放回复100芳菲信；不计3链点翠效果',
     source: 'SkillId 1005702；动作表 E2-濯雨时 3653:3655',
@@ -210,7 +210,7 @@ export const ACTIONS: Record<string, ActionDefinition> = {
   suisui_intro: {
     key: 'suisui_intro', actorId: 'suisui', label: '变奏·泠泠漱玉声', input: '变奏切入', category: 'intro',
     durationFrames: 111, deriveFrame: 72, offField: true,
-    hits: [hit('intro', '变奏命中', 60, 0.2863, 'intro', { frostApplications: 1, scaleStat: 'hp' })],
+    hits: [hit('intro', '变奏命中', 60, 0.2863, 'intro', { frostApplications: 1 })],
     requirements: { requiresOutro: true }, resourceChanges: [{ frameOffset: 1, label: '变奏切入', concerto: 10, forte1: -120, forte2: -600 }, { frameOffset: 60, label: '命中与近水纳天光', resonanceEnergy: 23, concerto: 27.6 }],
     source: '角色-女!3667:3673 / SkillId 1005706',
   },
@@ -312,27 +312,19 @@ const buff = (rule: Omit<EffectRule, 'kind'>): EffectRule => ({ ...rule, kind: '
 const debuff = (rule: Omit<EffectRule, 'kind'>): EffectRule => ({ ...rule, kind: 'debuff' });
 
 const sharedEffects: EffectRule[] = [
-  buff({ id: 'suisui-outro', label: '渌水盈盈·全伤加深25%', sourceActorId: 'suisui', triggerActionKey: 'suisui_outro', startOffsetFrames: 0, durationFrames: 1800, targetActors: 'team', modifier: { amplify: 0.25 }, source: '穗穗｜延奏技能·渌水盈盈' }),
-  buff({ id: 'suisui-weapon', label: '栖霞饮露·全队攻击20%', sourceActorId: 'suisui', triggerActionKey: 'suisui_outro', startOffsetFrames: 0, durationFrames: 360, targetActors: 'team', modifier: { attackPct: 0.2 }, source: '穗穗｜栖霞饮露 R1；染雪色与生漪同时持有' }),
+  buff({ id: 'suisui-outro', label: '渌水盈盈·全伤加深25%', sourceActorId: 'suisui', triggerActionKey: 'suisui_outro', startOffsetFrames: 0, durationFrames: 1800, targetActors: 'team', damageClasses: ['direct'], modifier: { amplify: 0.25 }, source: '穗穗｜延奏技能·渌水盈盈' }),
   buff({ id: 'lucilla-weapon', label: '存帧·全队攻击24%', sourceActorId: 'lucilla', triggerActionKey: 'lucilla_intro', startOffsetFrames: 38, durationFrames: 1800, targetActors: 'team', modifier: { attackPct: 0.24 }, source: '洛瑟菈｜存帧 R1；附加霜渐后30秒' }),
   debuff({ id: 'lucilla-res', label: '慢镜头·敌方冷凝抗性-8%', sourceActorId: 'lucilla', triggerActionKey: 'lucilla_skill', startOffsetFrames: 105, durationFrames: 1800, targetActors: 'team', modifier: { resistanceShred: 0.08 }, source: '洛瑟菈｜固有技能·慢镜头' }),
   buff({ id: 'lucilla-self', label: '存帧·自身冷凝伤害+30%', sourceActorId: 'lucilla', triggerActionKey: 'lucilla_intro', startOffsetFrames: 38, durationFrames: 720, targetActors: ['lucilla'], modifier: { damageBonus: 0.3 }, source: '洛瑟菈｜存帧 R1；仅自身' }),
   buff({ id: 'lucilla-liberation', label: '历历在目·普攻伤害+30%', sourceActorId: 'lucilla', triggerActionKey: 'lucilla_liberation', startOffsetFrames: 36, durationFrames: 600, targetActors: ['lucilla'], tags: ['normal'], modifier: { damageBonus: 0.3 }, source: '洛瑟菈｜共鸣解放·历历在目；仅自身' }),
   buff({ id: 'lucilla-echo-transfer', label: '格洛犸图·冷凝伤害+12%', sourceActorId: 'lucilla', triggerActionKey: 'hiyuki_intro', startOffsetFrames: 0, durationFrames: 900, targetActors: ['hiyuki'], modifier: { damageBonus: 0.12 }, source: '洛瑟菈｜格洛犸图：声骸后延奏→下个变奏角色' }),
-  buff({ id: 'lucilla-snow-transfer', label: '落雪转场·冷凝伤害+25%', sourceActorId: 'lucilla', triggerActionKey: 'hiyuki_intro', startOffsetFrames: 0, durationFrames: 900, targetActors: ['hiyuki'], modifier: { damageBonus: 0.25 }, source: '洛瑟菈｜雪落无声之愿5件：延奏清除落雪' }),
   debuff({ id: 'lucilla-outro', label: '蒙太奇·敌方霜渐承伤+60%', sourceActorId: 'lucilla', triggerActionKey: 'lucilla_outro', startOffsetFrames: 0, durationFrames: 1800, targetActors: 'team', damageClasses: ['frostbite'], modifier: { frostAmplify: 0.6 }, source: '洛瑟菈｜延奏技能·蒙太奇' }),
-  buff({ id: 'hiyuki-weapon', label: '灼霜·冷凝加深28%', sourceActorId: 'hiyuki', triggerActionKey: 'hiyuki_intro', startOffsetFrames: 35, durationFrames: 360, targetActors: ['hiyuki'], modifier: { amplify: 0.28 }, source: '绯雪｜灼霜 R1；仅自身，附加霜渐后刷新' }),
+  buff({ id: 'hiyuki-weapon', label: '灼霜·冷凝加深28%', sourceActorId: 'hiyuki', triggerActionKey: 'hiyuki_intro', startOffsetFrames: 35, durationFrames: 360, targetActors: ['hiyuki'], damageClasses: ['direct'], modifier: { amplify: 0.28 }, source: '绯雪｜灼霜 R1；仅自身，附加霜渐后刷新' }),
   buff({ id: 'hiyuki-weapon-def', label: '灼霜·解放无视防御10%', sourceActorId: 'hiyuki', triggerActionKey: 'hiyuki_intro', startOffsetFrames: 35, durationFrames: 360, targetActors: ['hiyuki'], damageClasses: ['direct'], tags: ['liberation'], modifier: { defIgnore: 0.1 }, source: '绯雪｜灼霜 R1；仅自身解放伤害' }),
   debuff({ id: 'hiyuki-weapon-frost', label: '灼霜·敌方霜渐承伤+20%', sourceActorId: 'hiyuki', triggerActionKey: 'hiyuki_intro', startOffsetFrames: 35, durationFrames: 360, targetActors: 'team', requiredActiveActorId: 'hiyuki', damageClasses: ['frostbite'], modifier: { frostAmplify: 0.2 }, source: '绯雪｜灼霜 R1；仅绯雪前台范围内' }),
-  buff({ id: 'hiyuki-snow', label: '落雪·解放暴击+25%', sourceActorId: 'hiyuki', triggerActionKey: 'hiyuki_liberation_1', startOffsetFrames: 211, durationFrames: 360, targetActors: ['hiyuki'], tags: ['liberation'], modifier: { critRate: 0.25 }, source: '绯雪｜雪落无声之愿5件；仅自身' }),
   buff({ id: 'suisui-awaken-burst', label: '近水纳天光·本次暴击+80%/冷凝+240%', sourceActorId: 'suisui', triggerActionKey: 'suisui_awaken', startOffsetFrames: 60, durationFrames: 1, targetActors: ['suisui'], damageClasses: ['direct'], modifier: { critRate: 0.8, damageBonus: 2.4 }, source: '穗穗｜固有技能·近水纳天光（25秒ICD）' }),
   buff({ id: 'suisui-intro-burst', label: '近水纳天光·本次暴击+80%/冷凝+240%', sourceActorId: 'suisui', triggerActionKey: 'suisui_intro', startOffsetFrames: 60, durationFrames: 1, targetActors: ['suisui'], damageClasses: ['direct'], modifier: { critRate: 0.8, damageBonus: 2.4 }, source: '穗穗｜固有技能·近水纳天光（25秒ICD）' }),
-  buff({ id: 'hiyuki-outro-deepen', label: '挽雪照身·队友冷凝加深20%', sourceActorId: 'hiyuki', triggerActionKey: 'hiyuki_outro', startOffsetFrames: 0, durationFrames: 1200, targetActors: ['lucilla', 'suisui'], modifier: { amplify: 0.2 }, source: '绯雪｜延奏技能·挽雪照身；不作用于绯雪' }),
-  buff({ id: 'mist', label: '烟岚·攻击提升（随穗穗共效）', sourceActorId: 'suisui', triggerActionKey: 'hiyuki_liberation_1', startOffsetFrames: 211, durationFrames: 360, targetActors: ['hiyuki'], modifier: { attackPct: 0 }, source: '穗穗｜600芳菲信烟岚；绯雪消耗霜渐后触发' }),
-  buff({ id: 'suisui-shadow-0', label: '重明照影·伤害提升（随穗穗共效）', sourceActorId: 'suisui', triggerActionKey: 'suisui_outro', startOffsetFrames: 0, durationFrames: 360, targetActors: 'team', damageClasses: ['direct'], modifier: { damageBonus: 0 }, source: '穗穗｜400芳菲信；领域内前台角色' }),
-  buff({ id: 'suisui-shadow-1', label: '翾舞Ⅰ·重明照影', sourceActorId: 'suisui', triggerActionKey: 'suisui_outro', startOffsetFrames: 273, durationFrames: 360, targetActors: 'team', damageClasses: ['direct'], modifier: { damageBonus: 0 }, source: '穗穗｜翾舞Ⅰ；领域内前台角色' }),
-  buff({ id: 'suisui-shadow-2', label: '翾舞Ⅱ·重明照影', sourceActorId: 'suisui', triggerActionKey: 'suisui_outro', startOffsetFrames: 633, durationFrames: 360, targetActors: 'team', damageClasses: ['direct'], modifier: { damageBonus: 0 }, source: '穗穗｜翾舞Ⅱ；领域内前台角色' }),
-  buff({ id: 'suisui-shadow-3', label: '翾舞Ⅲ·重明照影', sourceActorId: 'suisui', triggerActionKey: 'suisui_outro', startOffsetFrames: 993, durationFrames: 360, targetActors: 'team', damageClasses: ['direct'], modifier: { damageBonus: 0 }, source: '穗穗｜翾舞Ⅲ；领域内前台角色' }),
+  buff({ id: 'hiyuki-outro-deepen', label: '挽雪照身·队友冷凝加深20%', sourceActorId: 'hiyuki', triggerActionKey: 'hiyuki_outro', startOffsetFrames: 0, durationFrames: 1200, targetActors: ['lucilla', 'suisui'], damageClasses: ['direct'], modifier: { amplify: 0.2 }, source: '绯雪｜延奏技能·挽雪照身；不作用于绯雪' }),
 ];
 
 function presetActions(keys: string[], prefix: string) {
@@ -342,9 +334,7 @@ function presetActions(keys: string[], prefix: string) {
     const action = ACTIONS[actionKey];
     if (previousActor && previousActor !== action.actorId) cursor += 19;
     const scheduled = { id: `${prefix}-${index + 1}`, actionKey, startFrame: cursor };
-    // 枯霜的默认预设位置仍保留原表排法；用户可用“按派生帧重排”改成停表口径。
-    const presetTimeStop = actionKey === 'hiyuki_heavy_frost' ? 0 : (action.timeStopFrames ?? 0);
-    const advance = action.timelineCostFrames ?? Math.max(1, action.deriveFrame - presetTimeStop);
+    const advance = action.timelineCostFrames ?? Math.max(1, action.deriveFrame - (action.timeStopFrames ?? 0));
     cursor += advance;
     previousActor = action.actorId;
     return scheduled;
@@ -353,21 +343,23 @@ function presetActions(keys: string[], prefix: string) {
 
 const startupPrefix = [
   'suisui_normal_a1', 'suisui_normal_a2', 'suisui_normal_a3', 'suisui_awaken',
-  'suisui_rain_a1', 'suisui_rain_a2', 'suisui_rain_a3', 'suisui_rain_skill',
+  'suisui_rain_skill', 'suisui_rain_a1', 'suisui_rain_a2', 'suisui_rain_a3', 'suisui_rain_ba4',
 ];
 
 const stablePrefix = [
-  'suisui_intro', 'suisui_rain_a1', 'suisui_rain_a2', 'suisui_rain_a3', 'suisui_rain_skill',
+  'suisui_intro', 'suisui_rain_skill', 'suisui_rain_a1', 'suisui_rain_a2', 'suisui_rain_a3', 'suisui_rain_ba4',
 ];
 
 const rotationBody = [
-  'suisui_rain_ba4', 'suisui_echo', 'suisui_liberation', 'suisui_outro',
+  'suisui_echo', 'suisui_liberation', 'suisui_outro',
   'lucilla_intro', 'lucilla_skill', 'lucilla_echo', 'lucilla_liberation',
   'lucilla_enhanced_a1', 'lucilla_enhanced_a2', 'lucilla_enhanced_a3', 'lucilla_enhanced_a4', 'lucilla_outro',
   'hiyuki_intro', 'hiyuki_normal_a3', 'hiyuki_cold_cluster', 'hiyuki_echo', 'hiyuki_liberation_1',
-  'hiyuki_prequest_a1', 'hiyuki_prequest_a2', 'hiyuki_prequest_a3', 'hiyuki_skill_ground', 'hiyuki_iai',
-  'hiyuki_prequest_a1', 'hiyuki_prequest_a2', 'hiyuki_prequest_a3', 'hiyuki_iai',
-  'hiyuki_skill_air', 'hiyuki_iai', 'hiyuki_heavy_frost', 'hiyuki_liberation_2', 'hiyuki_outro',
+  'hiyuki_harmony_destruction', 'hiyuki_prequest_a3', 'hiyuki_skill_ground', 'hiyuki_skill_air',
+  'hiyuki_iai', 'hiyuki_iai',
+  'hiyuki_prequest_a1', 'hiyuki_prequest_a2', 'hiyuki_prequest_a3',
+  'hiyuki_prequest_a1', 'hiyuki_prequest_a2', 'hiyuki_iai',
+  'hiyuki_heavy_frost', 'hiyuki_liberation_2', 'hiyuki_skill_normal', 'hiyuki_outro',
 ];
 
 const stableStartupActions = presetActions([...startupPrefix, ...rotationBody], 's3-start');
@@ -376,8 +368,8 @@ const stableActions = presetActions([...stablePrefix, ...rotationBody], 's3');
 export const ROTATIONS: RotationPreset[] = [
   {
     id: 'stable-3-iai', name: '轮切轴', shortName: '轮切轴', description: '稳定轮从穗穗变奏开始，继承上轮延奏、角色、武器、声骸与敌方减益；首次启动轴单独计算。',
-    cycleFrames: Math.ceil((stableActions.at(-1)?.startFrame ?? 0) + 120),
-    startupCycleFrames: Math.ceil((stableStartupActions.at(-1)?.startFrame ?? 0) + 120),
+    cycleFrames: Math.ceil((stableActions.at(-1)?.startFrame ?? 0) + 1),
+    startupCycleFrames: Math.ceil((stableStartupActions.at(-1)?.startFrame ?? 0) + 1),
     sourceUrl: 'https://www.bilibili.com/video/BV1SG3x6nEoJ/', sourceVersion: '3.5社区手法 / 3.6.4本地动作数据',
     actions: stableActions, startupActions: stableStartupActions, effectRules: sharedEffects,
   },

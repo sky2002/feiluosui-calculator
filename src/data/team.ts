@@ -137,9 +137,9 @@ function communityDpsPieces(actorId: 'hiyuki' | 'lucilla', damageSubstat: 'reson
     substats: [
       { id: 'critical_rate' as const, value: 8.1 },
       { id: 'critical_damage' as const, value: 16.2 },
-      ...(index < 2 ? [{ id: 'attack_bonus' as const, value: 9.4 }] : []),
-      ...(index >= 2 && index < 4 ? [{ id: damageSubstat, value: 9.4 }] : []),
-      ...(index < 3 ? [{ id: 'resonance_efficiency' as const, value: 10 }] : []),
+      ...(index < 2 ? [{ id: 'attack_bonus' as const, value: 8.6 }] : []),
+      ...(index >= 2 && index < 4 ? [{ id: damageSubstat, value: 8.6 }] : []),
+      ...(index < 2 ? [{ id: 'resonance_efficiency' as const, value: 12.4 }] : []),
     ],
   }));
 }

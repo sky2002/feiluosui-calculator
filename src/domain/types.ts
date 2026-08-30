@@ -206,6 +206,11 @@ export interface ActiveEffect {
 
 export interface ActorPanel {
   baseAttack: number;
+  baseHp: number;
+  attackPct: number;
+  hpPct: number;
+  flatAttack: number;
+  flatHp: number;
   attack: number;
   hp: number;
   critRate: number;
@@ -218,6 +223,32 @@ export interface ActorPanel {
   liberationDamage: number;
   echoDamage: number;
   healingBonus: number;
+  breakdown: PanelStatBreakdown;
+}
+
+export interface FormulaSourceItem {
+  id: string;
+  label: string;
+  source: string;
+  value: number;
+  unit: 'flat' | 'percent' | 'multiplier';
+}
+
+export interface PanelStatBreakdown {
+  baseAttack: FormulaSourceItem[];
+  attackPct: FormulaSourceItem[];
+  flatAttack: FormulaSourceItem[];
+  baseHp: FormulaSourceItem[];
+  hpPct: FormulaSourceItem[];
+  flatHp: FormulaSourceItem[];
+  critRate: FormulaSourceItem[];
+  critDamage: FormulaSourceItem[];
+  glacioDamage: FormulaSourceItem[];
+  normalDamage: FormulaSourceItem[];
+  heavyDamage: FormulaSourceItem[];
+  skillDamage: FormulaSourceItem[];
+  liberationDamage: FormulaSourceItem[];
+  echoDamage: FormulaSourceItem[];
 }
 
 export interface HitAudit {
@@ -253,6 +284,87 @@ export interface HitAudit {
   frostStacksAfter: number;
   snowRustStacks: number;
   source: string;
+  /** 在分段审计中的归类；不能只凭 damageClass 推断，因为队友协同也可能造成霜渐伤害。 */
+  auditCategory: DamageAuditCategory;
+  /** 产生本次伤害的可读来源，例如“动作原生伤害”“洛瑟菈·胶卷协同”。 */
+  sourceGroup: string;
+  /** 延迟与协同事件仍归入最初触发它的玩家操作段。 */
+  triggerSourceSegmentId: string;
+  parentHitId?: string;
+}
+
+export type DamageAuditCategory = 'direct' | 'effect' | 'additional';
+
+export type TriggerAuditKind = 'entry' | 'heal' | 'status' | 'resource' | 'consume';
+
+export interface TriggerAudit {
+  id: string;
+  actionId: string;
+  frame: number;
+  actorId: ActorId;
+  actorName: string;
+  kind: TriggerAuditKind;
+  label: string;
+  detail: string;
+}
+
+export interface DamageAuditSourceGroup {
+  id: string;
+  label: string;
+  actorId: ActorId;
+  actorName: string;
+  hits: HitAudit[];
+  totalNormal: number;
+  totalCrit: number;
+  totalExpected: number;
+  formulaParts: FormulaPart[];
+}
+
+export interface DamageAuditGroup {
+  category: DamageAuditCategory;
+  label: string;
+  hits: HitAudit[];
+  sources: DamageAuditSourceGroup[];
+  totalNormal: number;
+  totalCrit: number;
+  totalExpected: number;
+  formulaParts: FormulaPart[];
+}
+
+export interface DamageSegmentAudit {
+  actionId: string;
+  actionKey: string;
+  actorId: ActorId;
+  actorName: string;
+  actionName: string;
+  startFrame: number;
+  endFrame: number;
+  hitCount: number;
+  totalNormal: number;
+  totalCrit: number;
+  totalExpected: number;
+  formulaParts: FormulaPart[];
+  groups: DamageAuditGroup[];
+  triggers: TriggerAudit[];
+  frostStacksAtStart: number;
+  frostStacksAtEnd: number;
+  frostApplied: number;
+  frostConsumed: number;
+  effectStackChanges: EffectStackAudit[];
+}
+
+export interface EffectStackAudit {
+  id: string;
+  actionId: string;
+  frame: number;
+  actorId: ActorId;
+  actorName: string;
+  label: string;
+  before: number;
+  after: number;
+  delta: number;
+  cap: number;
+  detail: string;
 }
 
 export type FormulaZone =
@@ -274,6 +386,13 @@ export interface FormulaPart {
   zone: FormulaZone;
   value: number;
   expression: string;
+  breakdown?: Array<{
+    label: string;
+    subtotal?: number;
+    expression?: string;
+    items: FormulaSourceItem[];
+  }>;
+  aggregated?: boolean;
 }
 
 export interface BuffAuditDetail {
@@ -339,8 +458,12 @@ export interface SimulationResult {
   frostbiteShare: number;
   buffCoverage: number;
   hits: HitAudit[];
+  segments: DamageSegmentAudit[];
+  triggerAudits: TriggerAudit[];
   effects: ActiveEffect[];
   startupHits: HitAudit[];
+  startupSegments: DamageSegmentAudit[];
+  startupTriggerAudits: TriggerAudit[];
   startupEffects: ActiveEffect[];
   contributions: ActorContribution[];
   panels: Record<ActorId, ActorPanel>;

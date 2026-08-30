@@ -57,14 +57,15 @@ export const ADDITIONAL_ACTIONS: Record<string, ActionDefinition> = {
   hiyuki_prequest_a4: {
     key: 'hiyuki_prequest_a4', actorId: 'hiyuki', label: '普攻·预求身第4段', input: 'A', category: 'normal',
     durationFrames: 80, deriveFrame: 58, offField: true,
-    hits: [8, 16, 28, 36, 44].map((frame, index) => hit(`a4-${index + 1}`, `预求身第4段·第${index + 1} hit`, frame, 0.2993, 'liberation')),
+    hits: [8, 16, 28, 36, 44].map((frame, index) => hit(`a4-${index + 1}`, `预求身第4段·第${index + 1} hit`, frame, 0.2993, 'liberation',
+      index === 4 ? { frostApplications: 1 } : {})),
     resourceChanges: [{ frameOffset: 44, label: '五次命中合计', resonanceEnergy: 2.55, concerto: 4.85, forte1: 30 }],
     source: '角色-女!911:916 / encore SkillId 1005201',
   },
   hiyuki_prequest_a5: {
     key: 'hiyuki_prequest_a5', actorId: 'hiyuki', label: '普攻·预求身第5段', input: 'A', category: 'normal',
     durationFrames: 90, deriveFrame: 80, offField: true,
-    hits: [hit('a5-1', '预求身第5段·拔刀', 17, 0.1217, 'liberation'), hit('a5-2', '预求身第5段·终击', 68, 1.0947, 'liberation')],
+    hits: [hit('a5-1', '预求身第5段·拔刀', 17, 0.1217, 'liberation'), hit('a5-2', '预求身第5段·终击', 68, 1.0947, 'liberation', { frostApplications: 1 })],
     resourceChanges: [{ frameOffset: 68, label: '两次命中合计', resonanceEnergy: 2.06, concerto: 3.94, forte1: 24 }],
     source: '角色-女!917:919 / encore SkillId 1005201',
   },

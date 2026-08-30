@@ -48,6 +48,41 @@ describe('浏览器存档迁移', () => {
     expect(saved.build.target.weaknessValue).toBe(10000);
   });
 
+  it('只把旧版内置配装迁到截图标准，用户自定义配装保持不变', () => {
+    const legacyDefault = structuredClone(DEFAULT_BUILD);
+    for (const actorId of ['hiyuki', 'lucilla'] as const) {
+      const damageId = actorId === 'hiyuki' ? 'resonance_liberation_damage_bonus' : 'normal_attack_damage_bonus';
+      for (const [index, echo] of legacyDefault.actors[actorId].echoes.entries()) {
+        echo.substats = [
+          { id: 'critical_rate', value: 8.1 },
+          { id: 'critical_damage', value: 16.2 },
+          ...(index < 2 ? [{ id: 'attack_bonus' as const, value: 9.4 }] : []),
+          ...(index >= 2 && index < 4 ? [{ id: damageId as typeof damageId, value: 9.4 }] : []),
+          ...(index < 3 ? [{ id: 'resonance_efficiency' as const, value: 10 }] : []),
+        ];
+      }
+    }
+    const migrated = normalizeSavedState({
+      schemaVersion: SAVE_SCHEMA_VERSION,
+      build: legacyDefault,
+      rotations: ROTATIONS,
+      selectedRotationId: 'stable-3-iai',
+      selectedPhase: 'stable',
+    })!;
+    expect(migrated.build).toEqual(DEFAULT_BUILD);
+
+    const custom = structuredClone(legacyDefault);
+    custom.actors.hiyuki.echoes[0].substats[0].value = 8.7;
+    const preserved = normalizeSavedState({
+      schemaVersion: SAVE_SCHEMA_VERSION,
+      build: custom,
+      rotations: ROTATIONS,
+      selectedRotationId: 'stable-3-iai',
+      selectedPhase: 'stable',
+    })!;
+    expect(preserved.build).toEqual(custom);
+  });
+
   it('旧存档中的四居进阶轴会被删除并回退到轮切轴', () => {
     const removedPreset = { ...structuredClone(ROTATIONS[0]), id: 'advanced-4-iai', name: '四居合进阶轴' };
     const saved = normalizeSavedState({

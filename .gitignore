@@ -55,3 +55,6 @@ next-env.d.ts
 !/components/ui/input.tsx
 !/components/ui/label.tsx
 !/components/ui/scroll-area.tsx
+
+# local Codex handoff; contains internal project context and raw-data notes
+/PROJECT-HANDOFF.md
