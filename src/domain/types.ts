@@ -99,7 +99,12 @@ export interface ActionDefinition {
   category?: 'normal' | 'skill' | 'liberation' | 'intro' | 'outro' | 'echo' | 'harmony' | 'utility';
   durationFrames: number;
   deriveFrame: number;
-  offField: boolean;
+  /** 是否接受切人指令。只按动作备注中的禁切规则判断，不能用 P 列“可脱手”代替。 */
+  canSwapOut: boolean;
+  /** 动作开始后最早允许切人的战斗轴帧；未填写表示指令发出后即可切走。 */
+  swapWindowStartFrame?: number;
+  /** 少数动作切人时会被强制中断；默认值 continue 表示角色离场后仍演完动作。 */
+  swapBehavior?: 'continue' | 'cancel';
   timeStopFrames?: number;
   visualMinFrames?: number;
   /** 玩家轴上占用的墙钟帧。召唤型声骸为0，但召唤物命中仍按 hit offset 结算。 */
@@ -118,6 +123,11 @@ export interface ScheduledAction {
   id: string;
   actionKey: string;
   startFrame: number;
+  /**
+   * 在本动作开始多少战斗轴帧后发出切人输入。仅当动作允许切人时生效；
+   * 默认离场后动作继续到 durationFrames；swapBehavior=cancel 的例外动作会在切人时中断。
+   */
+  swapOutAfterFrames?: number;
 }
 
 export interface ResourceVector {

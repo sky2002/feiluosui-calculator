@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACTIONS, ROTATIONS } from '@/src/data/rotations';
 import { DEFAULT_BUILD } from '@/src/data/team';
+import type { BuildConfig } from './types';
 import { normalizeSavedState, SAVE_SCHEMA_VERSION } from './persistence';
 
 describe('浏览器存档迁移', () => {
@@ -21,6 +22,26 @@ describe('浏览器存档迁移', () => {
     expect(saved.rotations[0].effectRules).toEqual(ROTATIONS[0].effectRules);
   });
 
+  it('当前存档保留合法切人帧，并移除全程锁定动作上的切人配置', () => {
+    const rotations = structuredClone(ROTATIONS);
+    rotations[0].actions = [
+      { id: 'sui-a3', actionKey: 'suisui_rain_a3', startFrame: 100, swapOutAfterFrames: 0 },
+      { id: 'hiyuki-a3', actionKey: 'hiyuki_normal_a3', startFrame: 155, swapOutAfterFrames: 4 },
+      { id: 'lucilla-liberation', actionKey: 'lucilla_liberation', startFrame: 200, swapOutAfterFrames: 8 },
+    ];
+    const saved = normalizeSavedState({
+      schemaVersion: SAVE_SCHEMA_VERSION,
+      build: DEFAULT_BUILD,
+      rotations,
+      selectedRotationId: 'stable-3-iai',
+      selectedPhase: 'stable',
+    })!;
+
+    expect(saved.rotations[0].actions[0].swapOutAfterFrames).toBe(0);
+    expect(saved.rotations[0].actions[1].swapOutAfterFrames).toBe(4);
+    expect(saved.rotations[0].actions[2].swapOutAfterFrames).toBeUndefined();
+  });
+
   it('旧v2存档保留配装，但把轴迁回当前数据版本', () => {
     const saved = normalizeSavedState({
       schemaVersion: 2,
@@ -31,6 +52,27 @@ describe('浏览器存档迁移', () => {
 
     expect(saved.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
     expect(saved.build).toEqual(DEFAULT_BUILD);
+    expect(saved.rotations).toEqual(ROTATIONS);
+  });
+
+  it('旧v5串行合轴帧不会污染新时间轴，但保留用户配装', () => {
+    const customBuild: BuildConfig = structuredClone(DEFAULT_BUILD);
+    customBuild.timing.swapLockFrames = 20;
+    const stale = structuredClone(ROTATIONS);
+    stale[0].actions = [
+      { id: 'sui-a3', actionKey: 'suisui_rain_a3', startFrame: 252, swapOutAfterFrames: 0 },
+      { id: 'hiyuki-a2', actionKey: 'hiyuki_normal_a2', startFrame: 271 },
+      { id: 'hiyuki-a3', actionKey: 'hiyuki_normal_a3', startFrame: 307, swapOutAfterFrames: 0 },
+      { id: 'sui-a4', actionKey: 'suisui_rain_ba4', startFrame: 326 },
+    ];
+    const saved = normalizeSavedState({
+      schemaVersion: 5,
+      build: customBuild,
+      rotations: stale,
+      selectedRotationId: 'stable-3-iai',
+      selectedPhase: 'stable',
+    })!;
+    expect(saved.build).toEqual(customBuild);
     expect(saved.rotations).toEqual(ROTATIONS);
   });
 

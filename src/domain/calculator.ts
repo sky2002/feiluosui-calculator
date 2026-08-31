@@ -1,6 +1,6 @@
 import { ACTORS, FIXED_MAIN_STATS, MAIN_STAT_LABELS, MAIN_STAT_VALUES, SUBSTAT_OPTIONS, TARGET_DESTRUCTION_TIERS } from '@/src/data/team';
 import { ACTIONS } from '@/src/data/rotations';
-import { auditActionResources, rotationCycleFrames } from './timeline';
+import { actionEventOccurs, auditActionResources, rotationCycleFrames } from './timeline';
 import type {
   ActiveEffect,
   ActorId,
@@ -665,6 +665,7 @@ function runOnce(
   initialSnowReadyFrames: Partial<Record<ActorId, number>> = {},
   initialPendingSnowTransferActorId?: ActorId,
   initialFrostStacks = 0,
+  initialPendingResourceEvents: ReturnType<typeof auditActionResources>['pendingResourceEvents'] = [],
 ) {
   const panels = Object.fromEntries((Object.keys(ACTORS) as ActorId[]).map((id) => [id, buildPanel(build, id)])) as Record<ActorId, ActorPanel>;
   const energyRegen = Object.fromEntries((Object.keys(ACTORS) as ActorId[]).map((id) => [id, panels[id].energyRegen])) as Record<ActorId, number>;
@@ -675,6 +676,7 @@ function runOnce(
     initialIntroToken,
     initialWeaponConcertoCooldownFrames,
     rotation.cycleFrames,
+    initialPendingResourceEvents,
   );
   const invalidActionIds = new Set(resourceAudit.invalidActionIds);
   const suisuiErPercent = panels.suisui.energyRegen * 100;
@@ -709,9 +711,11 @@ function runOnce(
     const action = ACTIONS[scheduled.actionKey];
     if (!action) return [];
     return [
-      ...action.hits.map((hit) => ({ kind: 'hit' as const, scheduled, action, hit, additional: false,
+      ...action.hits.filter((hit) => actionEventOccurs(scheduled, hit.offsetFrames))
+        .map((hit) => ({ kind: 'hit' as const, scheduled, action, hit, additional: false,
         frame: scheduled.startFrame + Math.max(0, hit.offsetFrames - (action.timeStopFrames ?? 0)) })),
-      ...(action.triggeredHits ?? []).map((hit) => ({ kind: 'hit' as const, scheduled, action, hit, additional: true,
+      ...(action.triggeredHits ?? []).filter((hit) => actionEventOccurs(scheduled, hit.offsetFrames))
+        .map((hit) => ({ kind: 'hit' as const, scheduled, action, hit, additional: true,
         frame: scheduled.startFrame + Math.max(0, hit.offsetFrames - (action.timeStopFrames ?? 0)) })),
     ];
   });
@@ -1176,7 +1180,7 @@ export function simulate(build: BuildConfig, rotation: RotationPreset): Simulati
     startup.weaponConcertoCooldownFrames, startup.runwuCooldownFrames, startup.runwuRecipients,
     startup.snowCritEffect, startup.snowExtensionCount, startup.lastSnowExtension,
     startup.snowTokens, startup.snowReadyFrames, startup.pendingSnowTransferActorId,
-    startup.frostStacks,
+    startup.frostStacks, startup.resourceAudit.pendingResourceEvents,
   );
   const stateKey = (value: typeof stable) => JSON.stringify({
     resource: Object.fromEntries((Object.keys(ACTORS) as ActorId[]).map((actorId) => [actorId,
@@ -1193,6 +1197,7 @@ export function simulate(build: BuildConfig, rotation: RotationPreset): Simulati
     snowReadyFrames: value.snowReadyFrames,
     pendingSnowTransferActorId: value.pendingSnowTransferActorId ?? null,
     frostStacks: value.frostStacks,
+    pendingResourceEvents: value.resourceAudit.pendingResourceEvents,
   });
   for (let iteration = 0; iteration < 7 && !stable.resourceAudit.invalidActionIds.length; iteration += 1) {
     const previousKey = stateKey(stable);
@@ -1201,7 +1206,7 @@ export function simulate(build: BuildConfig, rotation: RotationPreset): Simulati
       stable.weaponConcertoCooldownFrames, stable.runwuCooldownFrames, stable.runwuRecipients,
       stable.snowCritEffect, stable.snowExtensionCount, stable.lastSnowExtension,
       stable.snowTokens, stable.snowReadyFrames, stable.pendingSnowTransferActorId,
-      stable.frostStacks,
+      stable.frostStacks, stable.resourceAudit.pendingResourceEvents,
     );
     stable = next;
     if (stateKey(next) === previousKey) break;
@@ -1213,11 +1218,14 @@ export function simulate(build: BuildConfig, rotation: RotationPreset): Simulati
   const startupTotalExpected = startup.hits.reduce((sum, hit) => sum + hit.expectedDamage, 0);
   const cycleSeconds = rotation.cycleFrames / build.timing.fps;
   const issues: ValidationIssue[] = [];
-  const maxFrame = Math.max(0, ...rotation.actions.flatMap((scheduled) => {
-    const action = ACTIONS[scheduled.actionKey];
-    return action ? [...action.hits, ...(action.triggeredHits ?? [])].map((hit) => scheduled.startFrame + Math.max(0, hit.offsetFrames - (action.timeStopFrames ?? 0))) : [];
-  }));
-  if (maxFrame > rotation.cycleFrames) issues.push({ level: 'error', code: 'HIT_AFTER_CYCLE', message: `末次命中在 ${maxFrame}F，超过循环锚点 ${rotation.cycleFrames}F。` });
+  const firstCycleAction = rotation.actions[0] && ACTIONS[rotation.actions[0].actionKey];
+  const lastCycleAction = rotation.actions.at(-1) && ACTIONS[rotation.actions.at(-1)!.actionKey];
+  if (firstCycleAction?.category !== 'intro') {
+    issues.push({ level: 'error', code: 'CYCLE_MUST_START_WITH_INTRO', message: '循环轴的第一个动作必须是变奏技能。' });
+  }
+  if (lastCycleAction?.category !== 'outro') {
+    issues.push({ level: 'error', code: 'CYCLE_MUST_END_WITH_OUTRO', message: '循环轴的最后一个动作必须是延奏技能。' });
+  }
   if (stable.panels.suisui.energyRegen < 2.6) issues.push({ level: 'warning', code: 'SUISUI_ER', message: `穗穗共鸣效率 ${Math.round(stable.panels.suisui.energyRegen * 100)}%，低于推荐闭环线260%。` });
   if (stable.resourceAudit.invalidActionIds.length) {
     const firstInvalid = stable.resourceAudit.audits.find((item) => !item.valid)!;

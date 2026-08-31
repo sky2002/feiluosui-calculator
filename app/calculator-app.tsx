@@ -15,12 +15,12 @@ import { ACTORS, DATA_PROVENANCE, DEFAULT_BUILD, MAIN_STAT_LABELS, MAIN_STAT_OPT
 import { ACTIONS, ROTATIONS, SKILL_LIBRARY } from '@/src/data/rotations';
 import { simulate } from '@/src/domain/calculator';
 import { makeSavedState, normalizeSavedState, type RotationPhase } from '@/src/domain/persistence';
-import { actionTimelineAdvance, insertAndReflow, moveAndReflow, reflowScheduledActions, rotationCycleFrames } from '@/src/domain/timeline';
+import { actionSwapOutAfter, actionTimelineAdvance, addSuisuiHiyukiQuickswapExample, insertAndReflow, moveAndReflow, reflowScheduledActions, rotationCycleFrames, setActionSwapOut, swapSavingFrames, swapTransitionAt } from '@/src/domain/timeline';
 import type { ActionResourceAudit, ActorId, BuildConfig, DamageAuditGroup, DamageSegmentAudit, HitAudit, MainStatId, ResourceVector, RotationId, RotationPreset, ScheduledAction, SubstatId } from '@/src/domain/types';
 
 const ACTOR_ORDER: ActorId[] = ['suisui', 'lucilla', 'hiyuki'];
-const STORAGE_KEY = 'wuwa-hiyuki-rotation-lab-v6';
-const LEGACY_STORAGE_KEY = 'wuwa-hiyuki-rotation-lab-v5';
+const STORAGE_KEY = 'wuwa-hiyuki-rotation-lab-v9';
+const LEGACY_STORAGE_KEY = 'wuwa-hiyuki-rotation-lab-v8';
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 });
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -68,6 +68,13 @@ export function CalculatorApp() {
   const phaseSnowRustStacks = phase === 'startup' ? result.startupSnowRustStacks : result.snowRustStacks;
   const selectedAction = phaseActions.find((item) => item.id === selectedActionId && ACTIONS[item.actionKey]) ?? null;
   const selectedActionDefinition = selectedAction ? ACTIONS[selectedAction.actionKey] : null;
+  const selectedActionIndex = selectedAction ? phaseActions.findIndex((item) => item.id === selectedAction.id) : -1;
+  const selectedNextAction = selectedActionIndex >= 0 ? phaseActions[selectedActionIndex + 1] : null;
+  const selectedNextDefinition = selectedNextAction ? ACTIONS[selectedNextAction.actionKey] : null;
+  const selectedSwapTransition = selectedActionIndex >= 0 ? swapTransitionAt(phaseActions, selectedActionIndex, build.timing) : null;
+  const selectedSwapSaving = selectedAction && actionSwapOutAfter(selectedAction) != null
+    ? swapSavingFrames(phaseActions, selectedAction.id, build.timing)
+    : 0;
   const targetDestructionTier = TARGET_DESTRUCTION_TIERS[build.target.cost];
   const effectDamage = result.contributions.reduce((sum, item) => sum + item.frostbiteDamage, 0);
   const harmonyDamage = result.contributions.reduce((sum, item) => sum + item.harmonyDamage, 0);
@@ -79,7 +86,8 @@ export function CalculatorApp() {
     else updateRotation({ ...rotation, actions, cycleFrames });
   }
   function updateActionFrame(id: string, frame: number) {
-    updatePhaseActions(phaseActions.map((item) => item.id === id ? { ...item, startFrame: Math.max(0, Math.round(frame)) } : item));
+    const rounded = Math.max(0, Math.round(frame));
+    updatePhaseActions(phaseActions.map((item) => item.id === id ? { ...item, startFrame: rounded } : item));
   }
   function finishAutoLayout(actions: RotationPreset['actions']) {
     updatePhaseActions(actions);
@@ -102,6 +110,20 @@ export function CalculatorApp() {
     if (!id) return;
     finishAutoLayout(moveAndReflow(phaseActions, id, insertIndex, build.timing));
     setSelectedActionId(id);
+  }
+  function toggleSelectedSwapOut(enabled: boolean) {
+    if (!selectedAction) return;
+    finishAutoLayout(setActionSwapOut(phaseActions, selectedAction.id, enabled, build.timing));
+  }
+  function updateSelectedSwapOutAfter(afterFrames: number) {
+    if (!selectedAction || actionSwapOutAfter(selectedAction) == null) return;
+    finishAutoLayout(setActionSwapOut(phaseActions, selectedAction.id, true, build.timing, afterFrames));
+  }
+  function applyQuickswapExample() {
+    const example = addSuisuiHiyukiQuickswapExample(phaseActions, build.timing);
+    if (!example.selectedId) return;
+    finishAutoLayout(example.actions);
+    setSelectedActionId(example.selectedId);
   }
   function exportConfig() {
     const payload = makeSavedState(build, rotations, selectedRotationId, phase);
@@ -139,9 +161,32 @@ export function CalculatorApp() {
 
         <Card className="surface-card overflow-hidden"><CardHeader className="border-b border-white/7 pb-4"><div className="flex flex-wrap items-end justify-between gap-3"><div><p className="eyebrow">ROTATION TIMELINE</p><CardTitle className="mt-1 text-lg">{rotation.name}</CardTitle><CardDescription>{rotation.description} · {rotation.sourceVersion}</CardDescription></div><div className="flex flex-wrap items-center gap-2"><Badge variant="outline" className="font-mono">{phase === 'startup' ? '启动轴' : '循环轴'} {phaseCycleFrames}F / {(phaseCycleFrames / 60).toFixed(2)}s</Badge>{rotations.map((item) => <Button key={item.id} size="sm" variant={item.id === rotation.id ? 'default' : 'outline'} onClick={() => { setSelectedRotationId(item.id); setSelectedActionId(null); }}>{item.shortName}</Button>)}</div></div></CardHeader><CardContent className="pt-5">
           <div className="mb-4 grid gap-3 rounded-xl border border-cyan-200/12 bg-cyan-200/[0.025] p-3 md:grid-cols-[auto_1fr_auto] md:items-center"><div className="flex rounded-lg border border-white/8 bg-black/15 p-1"><Button size="sm" variant={phase === 'stable' ? 'default' : 'ghost'} onClick={() => { setPhase('stable'); setSelectedActionId(null); setExpandedHitId(null); }}>稳定循环轴</Button><Button size="sm" variant={phase === 'startup' ? 'default' : 'ghost'} onClick={() => { setPhase('startup'); setSelectedActionId(null); setExpandedHitId(null); }}>首次启动轴</Button></div><div><div className="flex flex-wrap items-center gap-2"><p className="text-sm font-medium">当前显示：{phase === 'stable' ? '继承上一轮状态的稳定循环' : '从初始状态开始的首次启动'}</p><Badge variant="outline" className="border-cyan-200/20 text-cyan-100">轴尾雪锈 {phaseSnowRustStacks}/3</Badge></div><p className="mt-1 text-[11px] text-muted-foreground">{phaseActions.length} 段操作 · {phaseHits.length} 个伤害事件；时间轴、资源表和分段伤害审计会一起切换。</p></div><div className="text-right"><p className="text-[10px] text-muted-foreground">当前轴期望总伤</p><p className="font-mono text-lg text-cyan-100">{number.format(phaseTotalExpected)}</p></div></div>
-          <div className="mb-4 rounded-xl border border-white/8 bg-black/10 p-3"><div className="mb-3 flex items-center justify-between gap-3"><div><div className="flex flex-wrap items-center gap-2"><p className="text-sm font-medium">技能库</p><Badge variant="outline" className="border-cyan-200/20 text-cyan-100">当前编辑：{phase === 'startup' ? '首次启动轴' : '稳定循环轴'}</Badge><Badge variant="outline">另一轴 {phase === 'startup' ? rotation.actions.length : rotation.startupActions.length} 段</Badge></div><p className="mt-1 text-[11px] text-muted-foreground">拖到时间轴插入，或点 + 加到轴尾；按 Wiki 拆成玩家可操作段，自动被动伤害不混进操作 hit 数。</p></div><Button size="sm" variant="outline" onClick={() => finishAutoLayout(reflowScheduledActions(phaseActions, build.timing))}>按派生帧重排</Button></div><div className="grid gap-3 lg:grid-cols-3">{ACTOR_ORDER.map((actorId) => <div key={actorId}><div className="mb-1.5 flex items-center gap-2"><p className="text-xs font-semibold" style={{ color: ACTORS[actorId].color }}>{ACTORS[actorId].name}</p><span className="font-mono text-[9px] text-muted-foreground">{SKILL_LIBRARY[actorId].length} 段</span></div><div className="flex max-h-56 flex-wrap gap-1.5 overflow-auto pr-1">{SKILL_LIBRARY[actorId].map((key) => { const action = ACTIONS[key]; const autoHits = action.triggeredHits?.length ?? 0; return <button key={key} draggable onDragStart={(event) => event.dataTransfer.setData('text/library-action', key)} onClick={() => addLibraryAction(key)} className="group flex items-center gap-1 rounded-md border border-white/8 bg-white/[0.025] px-2 py-1 text-left text-[10px] hover:border-cyan-200/25 hover:bg-cyan-200/[0.04]" title={`${action.source ?? ''}\n占轴${actionTimelineAdvance(key)}F / 召唤或动作结束${action.durationFrames}F`}><span>{action.label}（{action.hits.length} hit{autoHits ? ` + ${autoHits}自动` : ''}）</span><Plus className="size-3 opacity-50 group-hover:opacity-100" /></button>; })}</div></div>)}</div></div>
+          <div className="mb-4 rounded-xl border border-white/8 bg-black/10 p-3"><div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div><div className="flex flex-wrap items-center gap-2"><p className="text-sm font-medium">技能库</p><Badge variant="outline" className="border-cyan-200/20 text-cyan-100">当前编辑：{phase === 'startup' ? '首次启动轴' : '稳定循环轴'}</Badge><Badge variant="outline">另一轴 {phase === 'startup' ? rotation.actions.length : rotation.startupActions.length} 段</Badge></div><p className="mt-1 text-[11px] text-muted-foreground">拖到时间轴插入，或点 + 加到轴尾；“允许切人”只按禁切备注判断，与 P 列“可脱手”无关。默认离场后动作继续，少数明示“切人中断”的动作例外。</p></div><div className="flex flex-wrap gap-2">{phase === 'stable' && <Button size="sm" variant="outline" className="border-violet-300/25 text-violet-100" onClick={applyQuickswapExample}>添加 穗穗A3 × 绯雪A2A3 示例</Button>}<Button size="sm" variant="outline" onClick={() => finishAutoLayout(reflowScheduledActions(phaseActions, build.timing))}>按游戏逻辑重排</Button></div></div><div className="grid gap-3 lg:grid-cols-3">{ACTOR_ORDER.map((actorId) => <div key={actorId}><div className="mb-1.5 flex items-center gap-2"><p className="text-xs font-semibold" style={{ color: ACTORS[actorId].color }}>{ACTORS[actorId].name}</p><span className="font-mono text-[9px] text-muted-foreground">{SKILL_LIBRARY[actorId].length} 段</span></div><div className="flex max-h-56 flex-wrap gap-1.5 overflow-auto pr-1">{SKILL_LIBRARY[actorId].map((key) => { const action = ACTIONS[key]; const autoHits = action.triggeredHits?.length ?? 0; return <button key={key} draggable onDragStart={(event) => event.dataTransfer.setData('text/library-action', key)} onClick={() => addLibraryAction(key)} className="group flex items-center gap-1 rounded-md border border-white/8 bg-white/[0.025] px-2 py-1 text-left text-[10px] hover:border-cyan-200/25 hover:bg-cyan-200/[0.04]" title={`${action.source ?? ''}\n${action.canSwapOut ? `允许切人${action.swapWindowStartFrame ? `（最早+${action.swapWindowStartFrame}F）` : ''}${action.swapBehavior === 'cancel' ? '，切人时中断动作' : '，离场后动作继续'}` : '释放全程锁定'}\n占轴${actionTimelineAdvance(key)}F / 动作结束${action.durationFrames}F`}><span>{action.label}（{action.hits.length} hit{autoHits ? ` + ${autoHits}自动` : ''}）</span><span className={action.canSwapOut ? 'text-emerald-200/75' : 'text-amber-200/75'}>{action.canSwapOut ? action.swapBehavior === 'cancel' ? '可切·中断' : '可切' : '锁定'}</span><Plus className="size-3 opacity-50 group-hover:opacity-100" /></button>; })}</div></div>)}</div></div>
           <VerticalTimeline actions={phaseActions} actionAudits={phaseActionAudits} invalidActionIds={phaseInvalidActionIds} selectedActionId={selectedActionId} onSelect={setSelectedActionId} onDropAt={dropActionAt} />
-          {selectedAction && selectedActionDefinition && (() => { const action = selectedActionDefinition; const logicalHits = action.hits.map((hit) => selectedAction.startFrame + Math.max(0, hit.offsetFrames - (action.timeStopFrames ?? 0))); return <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-cyan-200/10 bg-cyan-200/[0.035] p-3 text-xs"><span className="font-medium">{action.label}</span><Badge variant="outline">{action.input ?? action.category ?? '动作'}</Badge><Label htmlFor="action-frame" className="text-muted-foreground">手动起始帧</Label><Input id="action-frame" className="h-8 w-24" type="number" value={selectedAction.startFrame} onChange={(event) => updateActionFrame(selectedAction.id, Number(event.target.value))} /><span className="text-muted-foreground">占轴 {actionTimelineAdvance(action.key)}F / 动作或召唤物结束 {action.durationFrames}F / 操作命中：{logicalHits.join('、') || '无'}</span>{action.triggeredHits?.length ? <Badge variant="outline">另有 {action.triggeredHits.length} 次自动被动伤害</Badge> : null}{action.timeStopFrames && <Badge variant="outline">时停 {action.timeStopFrames}F · 显示宽度≥{action.visualMinFrames ?? 0}F</Badge>}<Button className="ml-auto" size="icon-sm" variant="ghost" title="删除动作" aria-label="删除动作" onClick={removeSelectedAction}><Trash2 /></Button></div>; })()}
+          {selectedAction && selectedActionDefinition && (() => {
+            const action = selectedActionDefinition;
+            const logicalHits = action.hits.map((hit) => selectedAction.startFrame + Math.max(0, hit.offsetFrames - (action.timeStopFrames ?? 0)));
+            return <div className="mt-3 space-y-3 rounded-lg border border-cyan-200/10 bg-cyan-200/[0.035] p-3 text-xs">
+              <div className="flex flex-wrap items-center gap-3"><span className="font-medium">{action.label}</span><Badge variant="outline">{action.input ?? action.category ?? '动作'}</Badge><Badge variant="outline" className={action.canSwapOut ? 'border-emerald-300/25 text-emerald-200' : 'border-amber-300/25 text-amber-200'}>{action.canSwapOut ? action.swapBehavior === 'cancel' ? '允许切人·动作中断' : '允许切人' : '释放全程锁定'}</Badge><Label htmlFor="action-frame" className="text-muted-foreground">手动起始帧</Label><Input id="action-frame" className="h-8 w-24" type="number" value={selectedAction.startFrame} onChange={(event) => updateActionFrame(selectedAction.id, Number(event.target.value))} /><span className="text-muted-foreground">占轴 {actionTimelineAdvance(action.key)}F / 后台或动作结束 {action.durationFrames}F / 操作命中：{logicalHits.join('、') || '无'}</span>{action.triggeredHits?.length ? <Badge variant="outline">另有 {action.triggeredHits.length} 次自动被动伤害</Badge> : null}{action.timeStopFrames && <Badge variant="outline">时停 {action.timeStopFrames}F · 显示宽度≥{action.visualMinFrames ?? 0}F</Badge>}<Button className="ml-auto" size="icon-sm" variant="ghost" title="删除动作" aria-label="删除动作" onClick={removeSelectedAction}><Trash2 /></Button></div>
+              <div className={`flex flex-wrap items-center gap-3 rounded-md border p-2 ${actionSwapOutAfter(selectedAction) != null ? 'border-violet-300/25 bg-violet-300/[0.045]' : 'border-white/7 bg-black/10'}`}>
+                <span className="font-medium text-violet-100">合轴切人</span>
+                {action.canSwapOut ? <>
+                  {actionSwapOutAfter(selectedAction) != null ? <>
+                    <Label htmlFor="swap-out-after" className="text-muted-foreground">动作开始后</Label>
+                    <Input id="swap-out-after" className="h-8 w-20" type="number" min={action.swapWindowStartFrame ?? 0} value={actionSwapOutAfter(selectedAction) ?? 0} onChange={(event) => updateSelectedSwapOutAfter(Number(event.target.value))} />
+                    <span className="text-muted-foreground">F 发出切人输入</span>
+                    {selectedSwapTransition && selectedNextDefinition ? <Badge variant="outline" className="border-violet-300/25 text-violet-100">{ACTORS[selectedNextDefinition.actorId].name} {selectedSwapTransition.nextStartFrame}F 登场</Badge> : <span className="text-[10px] text-amber-200/80">下一段仍是同角色，当前切人设置暂不生效。</span>}
+                    {selectedSwapSaving > 0 ? <Badge variant="outline" className="border-emerald-300/25 text-emerald-200">相对不脱手节约 {selectedSwapSaving}F / {(selectedSwapSaving / 60).toFixed(2)}s</Badge> : null}
+                    {selectedSwapTransition && selectedSwapTransition.nextStartFrame > selectedSwapTransition.baseReadyAt ? <Badge variant="outline" className="border-amber-300/25 text-amber-100">受该角色续招/切回限制，延后 {selectedSwapTransition.nextStartFrame - selectedSwapTransition.baseReadyAt}F</Badge> : null}
+                    <Button size="sm" variant="ghost" onClick={() => toggleSelectedSwapOut(false)}>取消合轴切人</Button>
+                  </> : <>
+                    <span className="text-muted-foreground">{action.swapBehavior === 'cancel' ? '可以切人，但切人会立即中断本动作与后续命中。' : '切走后本动作继续在后台完成；下一位角色只受切人过渡、自己的续招时间与切回 CD 限制。'}</span>
+                    <Button size="sm" variant="outline" onClick={() => toggleSelectedSwapOut(true)}>启用合轴切人</Button>
+                  </>}
+                </> : <span className="text-amber-200/80">动作表/动作说明标记为释放全过程不可切人，不能启用合轴。</span>}
+              </div>
+            </div>;
+          })()}
           <ResourceAuditTable audits={phaseActionAudits} resourceStart={phaseResourceStart} resourceEnd={phaseResourceEnd} onSelect={setSelectedActionId} />
           <div className="mt-3 flex flex-wrap gap-2">{result.issues.map((issue) => <Badge key={issue.code} variant="outline" className={issue.level === 'error' ? 'border-red-300/30 text-red-200' : 'border-amber-300/30 text-amber-200'}>{issue.level === 'error' && <AlertTriangle />}{issue.message}</Badge>)}{phaseInvalidActionIds.length === 0 && <Badge variant="outline" className="border-emerald-300/25 text-emerald-200"><Check />当前{phase === 'startup' ? '启动轴' : '循环轴'}资源与命中帧校验通过</Badge>}</div>
         </CardContent></Card>
@@ -174,20 +219,27 @@ function VerticalTimeline({ actions, actionAudits, invalidActionIds, selectedAct
       const actor = ACTORS[action.actorId];
       const audit = auditById.get(scheduled.id);
       const stop = action.timeStopFrames ?? 0;
-      const endFrame = scheduled.startFrame + Math.max(1, action.durationFrames - stop);
+      const configuredSwapOut = actionSwapOutAfter(scheduled);
+      const endFrame = action.swapBehavior === 'cancel' && configuredSwapOut != null
+        ? scheduled.startFrame + Math.max(1, configuredSwapOut)
+        : scheduled.startFrame + Math.max(1, action.durationFrames - stop);
       const timelineAdvance = actionTimelineAdvance(action.key);
       const nextFrame = audit?.nextInputFrame ?? scheduled.startFrame + timelineAdvance;
       const durationText = action.timelineCostFrames === 0
         ? `0F占轴 / ${action.durationFrames}F召唤物`
         : stop ? `${action.durationFrames}F动画 / ${timelineAdvance}F占轴` : time(timelineAdvance);
       const invalid = invalidActionIds.includes(scheduled.id);
+      const nextAction = actions[index + 1] ? ACTIONS[actions[index + 1].actionKey] : null;
+      const isTailOutroSwitch = index === actions.length - 2 && nextAction?.category === 'outro' && action.canSwapOut;
+      const swapOutAfter = configuredSwapOut ?? (isTailOutroSwitch ? action.swapWindowStartFrame ?? 0 : null);
+      const activeSwap = swapOutAfter != null && Boolean(nextAction && (nextAction.actorId !== action.actorId || isTailOutroSwitch));
       return <div key={scheduled.id} className="group/step relative pl-8" onDragOver={(event) => event.preventDefault()} onDrop={(event) => onDropAt(event, index)}>
-        <div className="absolute bottom-0 left-[15px] top-0 w-px bg-white/10" />
+        <div className={`absolute bottom-0 left-[15px] top-0 w-px ${activeSwap ? 'bg-violet-300/35' : 'bg-white/10'}`} />
         <div className="absolute left-[10px] top-7 size-[11px] rounded-full border-2 border-[#162838] shadow-[0_0_12px_currentColor]" style={{ color: actor.color, backgroundColor: actor.color }} />
         <div className="pointer-events-none absolute inset-x-1 top-0 z-10 h-px bg-cyan-200/0 transition-colors group-hover/step:bg-cyan-200/35" />
-        <button draggable onDragStart={(event) => event.dataTransfer.setData('text/action-id', scheduled.id)} onClick={() => onSelect(scheduled.id)} className={`mb-2 grid w-full gap-3 rounded-lg border p-3 text-left transition-colors lg:grid-cols-[minmax(230px,1fr)_minmax(470px,1.35fr)] ${invalid ? 'border-red-300/45 bg-red-500/[0.06]' : selectedActionId === scheduled.id ? 'border-cyan-200/35 bg-cyan-200/[0.055] ring-1 ring-cyan-300/15' : 'border-white/7 bg-white/[0.018] hover:border-white/15 hover:bg-white/[0.03]'}`}>
-          <div className="flex min-w-0 items-start gap-3"><GripHorizontal className="mt-0.5 size-4 shrink-0 text-muted-foreground" /><span className="grid size-6 shrink-0 place-items-center rounded-md bg-white/5 font-mono text-[10px] text-muted-foreground">{index + 1}</span><div className="min-w-0"><div className="flex flex-wrap items-center gap-1.5"><span className="text-xs font-semibold" style={{ color: actor.color }}>{actor.name}</span><span className="font-medium">{action.label}</span>{action.timeStopFrames ? <Badge variant="outline" className="border-cyan-200/20 text-[9px] text-cyan-100">停表 {action.timeStopFrames}F</Badge> : null}</div><p className="mt-1 text-[10px] text-muted-foreground">{action.input ?? action.category ?? '动作'} · {action.hits.length} hit{invalid ? ` · ${audit?.issues.join('；')}` : ''}</p></div></div>
-          <div className="grid grid-cols-2 gap-2 text-[10px] sm:grid-cols-4"><TimelineTime label="起始时间" value={time(scheduled.startFrame)} /><TimelineTime label="可接下一段" value={time(nextFrame)} /><TimelineTime label={action.timelineCostFrames === 0 ? '召唤物结束' : '动作结束'} value={time(endFrame)} /><TimelineTime label="占轴时间" value={durationText} /></div>
+        <button draggable onDragStart={(event) => event.dataTransfer.setData('text/action-id', scheduled.id)} onClick={() => onSelect(scheduled.id)} className={`mb-2 grid w-full gap-3 rounded-lg border p-3 text-left transition-colors lg:grid-cols-[minmax(230px,1fr)_minmax(470px,1.35fr)] ${invalid ? 'border-red-300/45 bg-red-500/[0.06]' : selectedActionId === scheduled.id ? 'border-cyan-200/35 bg-cyan-200/[0.055] ring-1 ring-cyan-300/15' : activeSwap ? 'border-violet-300/25 bg-violet-300/[0.035] hover:border-violet-200/40' : 'border-white/7 bg-white/[0.018] hover:border-white/15 hover:bg-white/[0.03]'}`}>
+          <div className="flex min-w-0 items-start gap-3"><GripHorizontal className="mt-0.5 size-4 shrink-0 text-muted-foreground" /><span className="grid size-6 shrink-0 place-items-center rounded-md bg-white/5 font-mono text-[10px] text-muted-foreground">{index + 1}</span><div className="min-w-0"><div className="flex flex-wrap items-center gap-1.5"><span className="text-xs font-semibold" style={{ color: actor.color }}>{actor.name}</span><span className="font-medium">{action.label}</span><Badge variant="outline" className={action.canSwapOut ? 'border-emerald-300/25 text-[9px] text-emerald-200' : 'border-amber-300/25 text-[9px] text-amber-200'}>{action.canSwapOut ? action.swapBehavior === 'cancel' ? '允许切人·动作中断' : '允许切人' : '全程锁定'}</Badge>{activeSwap ? <Badge variant="outline" className="border-violet-300/30 text-[9px] text-violet-100">合轴切人 +{swapOutAfter}F</Badge> : null}{action.timeStopFrames ? <Badge variant="outline" className="border-cyan-200/20 text-[9px] text-cyan-100">停表 {action.timeStopFrames}F</Badge> : null}</div><p className="mt-1 text-[10px] text-muted-foreground">{action.input ?? action.category ?? '动作'} · {action.hits.length} hit{invalid ? ` · ${audit?.issues.join('；')}` : ''}</p></div></div>
+          <div className="grid grid-cols-2 gap-2 text-[10px] sm:grid-cols-4"><TimelineTime label="起始时间" value={time(scheduled.startFrame)} /><TimelineTime label="下次输入" value={time(nextFrame)} /><TimelineTime label={action.timelineCostFrames === 0 ? '召唤物结束' : activeSwap ? action.swapBehavior === 'cancel' ? '切人中断' : '后台完成' : '动作结束'} value={time(endFrame)} /><TimelineTime label="自身可派生" value={durationText} /></div>
         </button>
       </div>;
     })}

@@ -164,9 +164,13 @@ describe('预设轴', () => {
       'suisui_normal_a1', 'suisui_normal_a2', 'suisui_normal_a3', 'suisui_awaken',
       'suisui_rain_skill', 'suisui_rain_a1', 'suisui_rain_a2', 'suisui_rain_a3', 'suisui_rain_ba4',
     ]);
-    expect(rotation.actions.slice(0, 6).map((item) => item.actionKey)).toEqual([
-      'suisui_intro', 'suisui_rain_skill', 'suisui_rain_a1', 'suisui_rain_a2', 'suisui_rain_a3', 'suisui_rain_ba4',
+    expect(rotation.actions.slice(0, 8).map((item) => item.actionKey)).toEqual([
+      'suisui_intro', 'suisui_rain_skill', 'suisui_rain_a1', 'suisui_rain_a2', 'suisui_rain_a3',
+      'hiyuki_normal_a2', 'hiyuki_normal_a3', 'suisui_rain_ba4',
     ]);
+    expect(rotation.actions.slice(4, 8).map((item) => item.startFrame)).toEqual([252, 271, 307, 318]);
+    expect(rotation.actions[4].swapOutAfterFrames).toBe(0);
+    expect(rotation.actions[6].swapOutAfterFrames).toBe(0);
     expect(rotation.actions.some((item) => item.actionKey === 'hiyuki_normal_a1')).toBe(false);
   });
 
@@ -342,13 +346,24 @@ describe('预设轴', () => {
     expect(result.cycleSeconds).toBeCloseTo(result.cycleFrames / DEFAULT_BUILD.timing.fps, 12);
   });
 
-  it('新默认循环轴由最后一次延奏输入结束于1600F，不额外补120F空白尾巴', () => {
+  it('新默认循环轴在轴尾常世身E发出后立刻接延奏，不计其后台持续时间', () => {
     const rotation = ROTATIONS[0];
     const result = simulate(DEFAULT_BUILD, rotation);
-    expect(rotation.actions.at(-1)).toMatchObject({ actionKey: 'hiyuki_outro', startFrame: 1599 });
-    expect(rotationCycleFrames(rotation.actions)).toBe(1600);
-    expect(result.cycleFrames).toBe(1600);
-    expect(result.cycleSeconds).toBeCloseTo(26.6666666667, 8);
+    expect(rotation.actions.at(-2)).toMatchObject({ actionKey: 'hiyuki_skill_normal', startFrame: 1521, swapOutAfterFrames: 0 });
+    expect(rotation.actions.at(-1)).toMatchObject({ actionKey: 'hiyuki_outro', startFrame: 1521 });
+    expect(rotationCycleFrames(rotation.actions)).toBe(1522);
+    expect(result.cycleFrames).toBe(1522);
+    expect(result.cycleSeconds).toBeCloseTo(25.3666666667, 8);
+  });
+
+  it('循环轴必须以变奏开头并以延奏结尾', () => {
+    const badStart = structuredClone(ROTATIONS[0]);
+    badStart.actions = badStart.actions.slice(1);
+    expect(simulate(DEFAULT_BUILD, badStart).issues.map((issue) => issue.code)).toContain('CYCLE_MUST_START_WITH_INTRO');
+
+    const badEnd = structuredClone(ROTATIONS[0]);
+    badEnd.actions = badEnd.actions.slice(0, -1);
+    expect(simulate(DEFAULT_BUILD, badEnd).issues.map((issue) => issue.code)).toContain('CYCLE_MUST_END_WITH_OUTRO');
   });
 
   it('只在有效轴中选更高DPS', () => {
@@ -372,12 +387,14 @@ describe('预设轴', () => {
   it('把伤害段拖过Buff结束帧后会动态重算', () => {
     const inside = structuredClone(ROTATIONS[0]);
     const outside = structuredClone(ROTATIONS[0]);
-    const insideAction = inside.actions.find((action) => action.actionKey === 'hiyuki_liberation_2')!;
-    const outsideAction = outside.actions.find((action) => action.actionKey === 'hiyuki_liberation_2')!;
-    insideAction.startFrame = 1060;
-    outsideAction.startFrame = 1682;
-    const insideHit = simulate(DEFAULT_BUILD, inside).hits.find((hit) => hit.hitId === `${insideAction.id}:lib2a`)!;
-    const outsideHit = simulate(DEFAULT_BUILD, outside).hits.find((hit) => hit.hitId === `${outsideAction.id}:lib2a`)!;
+    const insideLiberation = inside.actions.find((action) => action.actionKey === 'lucilla_liberation')!;
+    const outsideLiberation = outside.actions.find((action) => action.actionKey === 'lucilla_liberation')!;
+    const insideAction = inside.actions.find((action) => action.actionKey === 'lucilla_enhanced_a1')!;
+    const outsideAction = outside.actions.find((action) => action.actionKey === 'lucilla_enhanced_a1')!;
+    insideAction.startFrame = insideLiberation.startFrame + 50;
+    outsideAction.startFrame = outsideLiberation.startFrame + 700;
+    const insideHit = simulate(DEFAULT_BUILD, inside).hits.find((hit) => hit.hitId === `${insideAction.id}:a1-1`)!;
+    const outsideHit = simulate(DEFAULT_BUILD, outside).hits.find((hit) => hit.hitId === `${outsideAction.id}:a1-1`)!;
     expect(insideHit.expectedDamage).not.toBeCloseTo(outsideHit.expectedDamage, 6);
   });
 
@@ -418,6 +435,79 @@ describe('预设轴', () => {
     expect(cooldown.audits[0].changes.some((change) => change.label.includes('回复8点协奏'))).toBe(false);
   });
 
+  it('合轴时资源按实际发生帧结算，而不是在动作起始帧提前到账', () => {
+    const initial = {
+      hiyuki: { ...emptyResources('hiyuki'), forte1: 200 },
+      lucilla: emptyResources('lucilla'),
+      suisui: emptyResources('suisui'),
+    };
+    const at20 = auditActionResources([
+      { id: 'a3', actionKey: 'hiyuki_normal_a3', startFrame: 0 },
+      { id: 'heavy', actionKey: 'hiyuki_cold_cluster', startFrame: 20 },
+    ], undefined, initial, false, 0, 200);
+    const at38 = auditActionResources([
+      { id: 'a3', actionKey: 'hiyuki_normal_a3', startFrame: 0 },
+      { id: 'heavy', actionKey: 'hiyuki_cold_cluster', startFrame: 38 },
+    ], undefined, initial, false, 0, 200);
+
+    expect(at20.audits[1].valid).toBe(false);
+    expect(at38.audits[1].valid).toBe(true);
+  });
+
+  it('合轴切走后继续结算后台命中的共鸣能量与协奏能量', () => {
+    const initial = {
+      hiyuki: { ...emptyResources('hiyuki'), resonanceEnergy: 0, concerto: 0 },
+      lucilla: emptyResources('lucilla'),
+      suisui: emptyResources('suisui'),
+    };
+    const audit = auditActionResources([
+      { id: 'a3', actionKey: 'hiyuki_normal_a3', startFrame: 0, swapOutAfterFrames: 0 },
+    ], undefined, initial, false, 0, 100);
+
+    expect(audit.state.hiyuki.resonanceEnergy).toBeCloseTo(2.12, 8);
+    expect(audit.state.hiyuki.concerto).toBeCloseTo(3.99, 8);
+  });
+
+  it('协奏未满时切人不会触发延奏，也不会扣除协奏能量', () => {
+    const initial = {
+      hiyuki: { ...emptyResources('hiyuki'), concerto: 99 },
+      lucilla: emptyResources('lucilla'),
+      suisui: emptyResources('suisui'),
+    };
+    const audit = auditActionResources([
+      { id: 'outro', actionKey: 'hiyuki_outro', startFrame: 0 },
+    ], undefined, initial, false, 0, 10);
+
+    expect(audit.audits[0].valid).toBe(false);
+    expect(audit.audits[0].issues).toContain('协奏能量不足：99.0 / 100');
+    expect(audit.audits[0].changes).toHaveLength(0);
+    expect(audit.state.hiyuki.concerto).toBe(99);
+    expect(audit.introToken).toBe(false);
+  });
+
+  it('轴尾合轴动作跨到下一轮的后台回能不会被循环边界丢弃', () => {
+    const initial = {
+      hiyuki: { ...emptyResources('hiyuki'), resonanceEnergy: 0, concerto: 100 },
+      lucilla: emptyResources('lucilla'),
+      suisui: emptyResources('suisui'),
+    };
+    const firstCycle = auditActionResources([
+      { id: 'skill', actionKey: 'hiyuki_skill_normal', startFrame: 60, swapOutAfterFrames: 0 },
+      { id: 'outro', actionKey: 'hiyuki_outro', startFrame: 60 },
+    ], undefined, initial, false, 0, 61);
+
+    expect(firstCycle.state.hiyuki.concerto).toBe(0);
+    expect(firstCycle.pendingResourceEvents).toMatchObject([
+      { frame: 55, actorId: 'hiyuki', change: { resonanceEnergy: 3.34, concerto: 6.37 } },
+    ]);
+
+    const nextCycle = auditActionResources(
+      [], undefined, firstCycle.state, firstCycle.introToken, 0, 61, firstCycle.pendingResourceEvents,
+    );
+    expect(nextCycle.state.hiyuki.resonanceEnergy).toBeCloseTo(3.34, 8);
+    expect(nextCycle.state.hiyuki.concerto).toBeCloseTo(6.37, 8);
+  });
+
   it('烟岚只在实际消耗霜渐时刷新，重明照影同名不叠加', () => {
     const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
     const mistTriggers = result.triggerAudits.filter((trigger) => trigger.label === '烟岚触发');
@@ -451,6 +541,60 @@ describe('预设轴', () => {
     expect(skill.scaler).toBeLessThan(result.panels.suisui.hp);
     expect(skill.scaler).toBeGreaterThan(result.panels.suisui.attack);
     expect(ACTIONS.suisui_rain_skill.hits.every((hit) => hit.scaleStat !== 'hp')).toBe(true);
+  });
+
+  it('穗穗醒春潮与变奏按28.63%生命缩放，其余角色直伤按攻击缩放', () => {
+    const hpScaledHits = Object.values(ACTIONS).flatMap((action) => action.hits
+      .filter((hit) => hit.damageClass === 'direct' && hit.scaleStat === 'hp')
+      .map((hit) => `${action.key}/${hit.id}`));
+    expect(hpScaledHits).toEqual([
+      'suisui_awaken/awaken',
+      'suisui_intro/intro',
+    ]);
+
+    for (const action of Object.values(ACTIONS)) {
+      for (const hit of action.hits.filter((item) => item.damageClass === 'direct')) {
+        const expectedStat = action.key === 'suisui_awaken' || action.key === 'suisui_intro' ? 'hp' : 'attack';
+        expect(hit.scaleStat ?? 'attack', `${action.key}/${hit.id} 缩放属性错误`).toBe(expectedStat);
+      }
+    }
+
+    const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
+    const stableIntro = result.hits.find((hit) => hit.actionId === ROTATIONS[0].actions[0].id
+      && hit.damageClass === 'direct')!;
+    const startupAwaken = result.startupHits.find((hit) => hit.actionName === '共鸣技能·醒春潮'
+      && hit.damageClass === 'direct')!;
+    for (const hit of [stableIntro, startupAwaken]) {
+      expect(hit.mv).toBe(0.2863);
+      expect(hit.scaler).toBeCloseTo(result.panels.suisui.hp, 8);
+      expect(hit.formulaParts.find((part) => part.zone === '缩放属性')?.expression).toContain('生命值 =');
+    }
+  });
+
+  it('三人全部直伤倍率选用正确的普攻/重击/技能/解放/变奏/声骸增伤类型', () => {
+    const expectedTag = (actionKey: string) => {
+      if (actionKey.endsWith('_echo')) return 'echo';
+      if (actionKey.startsWith('suisui_')) {
+        if (actionKey === 'suisui_intro') return 'intro';
+        if (['suisui_awaken', 'suisui_skill_water', 'suisui_rain_skill'].includes(actionKey)) return 'skill';
+        if (actionKey === 'suisui_rain_heavy') return 'heavy';
+        return 'normal';
+      }
+      if (actionKey.startsWith('lucilla_')) {
+        if (['lucilla_intro', 'lucilla_intro_enhanced'].includes(actionKey)) return 'intro';
+        if (['lucilla_skill', 'lucilla_skill_bad'].includes(actionKey)) return 'skill';
+        return 'normal';
+      }
+      if (['hiyuki_skill_normal', 'hiyuki_skill_ground', 'hiyuki_skill_air'].includes(actionKey)) return 'skill';
+      if (['hiyuki_normal_a1', 'hiyuki_normal_a2', 'hiyuki_normal_a3', 'hiyuki_normal_dodge_counter', 'hiyuki_normal_plunge'].includes(actionKey)) return 'normal';
+      return 'liberation';
+    };
+
+    for (const action of Object.values(ACTIONS)) {
+      for (const hit of [...action.hits, ...(action.triggeredHits ?? [])].filter((item) => item.damageClass === 'direct')) {
+        expect(hit.tag, `${action.key}/${hit.id} 伤害类型乘区错误`).toBe(expectedTag(action.key));
+      }
+    }
   });
 
   it('分段审计在来源、分类和整轮三层均保持普通/全暴击/期望伤害守恒', () => {
@@ -541,9 +685,9 @@ describe('预设轴', () => {
     const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
     expect(result.totalExpected).toBeGreaterThan(2_000_000);
     expect(result.totalExpected).toBeLessThan(3_200_000);
-    expect(result.totalExpected).toBeCloseTo(2_396_293, -3);
-    expect(result.contributions.find((item) => item.actorId === 'hiyuki')?.directDamage).toBeCloseTo(1_215_617, -3);
-    expect(result.contributions.reduce((sum, item) => sum + item.frostbiteDamage, 0)).toBeCloseTo(747_928, -3);
+    expect(result.totalExpected).toBeCloseTo(2_457_525, -3);
+    expect(result.contributions.find((item) => item.actorId === 'hiyuki')?.directDamage).toBeCloseTo(1_232_749, -3);
+    expect(result.contributions.reduce((sum, item) => sum + item.frostbiteDamage, 0)).toBeCloseTo(753_077, -3);
     expect(result.contributions.reduce((sum, item) => sum + item.harmonyDamage, 0)).toBeCloseTo(68_958, -3);
   });
 

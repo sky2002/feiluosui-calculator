@@ -2,7 +2,7 @@ import { ACTIONS, ROTATIONS } from '@/src/data/rotations';
 import { DEFAULT_BUILD } from '@/src/data/team';
 import type { BuildConfig, RotationId, RotationPreset, ScheduledAction } from './types';
 
-export const SAVE_SCHEMA_VERSION = 4 as const;
+export const SAVE_SCHEMA_VERSION = 7 as const;
 export type RotationPhase = 'startup' | 'stable';
 
 export type SavedState = {
@@ -28,9 +28,21 @@ function sanitizeActions(value: unknown, fallback: ScheduledAction[]) {
     const id = seen.has(rawId) ? `${rawId}-${index}` : rawId;
     seen.add(id);
     const rawFrame = typeof item.startFrame === 'number' && Number.isFinite(item.startFrame) ? item.startFrame : 0;
-    return [{ id, actionKey: item.actionKey, startFrame: Math.max(0, Math.round(rawFrame)) }];
+    const action = ACTIONS[item.actionKey];
+    const rawSwapOut = action.canSwapOut
+      && typeof item.swapOutAfterFrames === 'number'
+      && Number.isFinite(item.swapOutAfterFrames)
+      ? Math.max(action.swapWindowStartFrame ?? 0, Math.round(item.swapOutAfterFrames))
+      : undefined;
+    return [{
+      id,
+      actionKey: item.actionKey,
+      startFrame: Math.max(0, Math.round(rawFrame)),
+      ...(rawSwapOut != null ? { swapOutAfterFrames: rawSwapOut } : {}),
+    }];
   });
-  return actions.length ? actions : copy(fallback);
+  if (!actions.length) return copy(fallback);
+  return actions;
 }
 
 function sanitizeCycleFrames(value: unknown, fallback: number) {
@@ -116,8 +128,8 @@ export function normalizeSavedState(value: unknown): SavedState | null {
     : ROTATIONS[0].id;
   const selectedPhase: RotationPhase = value.selectedPhase === 'startup' ? 'startup' : 'stable';
 
-  // 旧版本可能保留没有谐破、仍含静态武器Buff的轴。数据升级后保留配装，
-  // 但把预设轴迁回当前默认版本；当前v4仍允许用户继续编辑并保存自定义轴。
+  // 旧版本可能保留串行相加 19F 的错误合轴起始帧。数据升级后保留配装，
+  // 但把预设轴迁回当前默认版本；当前v7仍允许用户继续编辑并保存自定义轴。
   const rotations = value.schemaVersion === SAVE_SCHEMA_VERSION
     ? sanitizeCurrentRotations(value.rotations)
     : copy(ROTATIONS);
