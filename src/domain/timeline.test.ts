@@ -5,6 +5,7 @@ import {
   actionEventOccurs,
   actionSwapOutAfter,
   addSuisuiHiyukiQuickswapExample,
+  hiyukiChainAdjustedStartupActions,
   reflowScheduledActions,
   rotationCycleBoundaryFrame,
   rotationCycleFrames,
@@ -94,6 +95,23 @@ describe('合轴排帧', () => {
     expect(result.actions[sourceIndex + 1].startFrame).toBe(271);
     expect(result.actions[sourceIndex + 2].startFrame).toBe(307);
     expect(result.actions[sourceIndex + 3]).toMatchObject({ actionKey: 'suisui_rain_ba4', startFrame: 318 });
+  });
+
+  it('2链启动轴派生第4次居合可重复计算，降回1链时移除并还原双E顺序', () => {
+    const chain2 = structuredClone(DEFAULT_BUILD);
+    chain2.actors.hiyuki.chain = 2;
+    const derived = hiyukiChainAdjustedStartupActions(structuredClone(ROTATIONS[0].startupActions), chain2);
+    expect(derived.filter((item) => item.actionKey === 'hiyuki_iai')).toHaveLength(4);
+    expect(hiyukiChainAdjustedStartupActions(derived, chain2)).toBe(derived);
+
+    const chain1 = structuredClone(chain2);
+    chain1.actors.hiyuki.chain = 1;
+    const restored = hiyukiChainAdjustedStartupActions(derived, chain1);
+    expect(restored.filter((item) => item.actionKey === 'hiyuki_iai')).toHaveLength(3);
+    const ground = restored.findIndex((item) => item.actionKey === 'hiyuki_skill_ground');
+    expect(restored.slice(ground, ground + 3).map((item) => item.actionKey)).toEqual([
+      'hiyuki_skill_ground', 'hiyuki_skill_air', 'hiyuki_iai',
+    ]);
   });
 
   it('轴尾可切动作在指令发出后立刻接延奏，后台演出不再占用循环长度', () => {

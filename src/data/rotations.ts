@@ -50,7 +50,7 @@ export const ACTIONS: Record<string, ActionDefinition> = {
     key: 'suisui_liberation', actorId: 'suisui', label: '康衢之谣', input: 'R', category: 'liberation', durationFrames: 412, deriveFrame: 258, timeStopFrames: 257, visualMinFrames: 30, canSwapOut: true, swapWindowStartFrame: 1, cooldownFrames: 1500,
     hits: [],
     requirements: { resonanceEnergy: 175 }, resourceChanges: [{ frameOffset: 1, label: '释放共鸣解放', resonanceEnergy: -175, concerto: 20 }],
-    resourceNotes: '耗能175，领域30秒，异常层数上限+3；栖霞饮露R1额外回复8协奏', source: 'SkillId 1005703 / 栖霞饮露R1',
+    resourceNotes: '耗能175，领域30秒，异常层数上限+3；栖霞饮露按R1-R5额外回复8-16协奏', source: 'SkillId 1005703 / 栖霞饮露精炼表',
   },
   suisui_outro: {
     key: 'suisui_outro', actorId: 'suisui', label: '延奏·渌水盈盈', input: '满协奏切人', category: 'outro', durationFrames: 24, deriveFrame: 1, canSwapOut: true, hits: [],
@@ -197,7 +197,7 @@ export const ACTIONS: Record<string, ActionDefinition> = {
     hits: [25, 30, 35, 40, 45, 50].map((frame, index) => hit(`e2-${index + 1}`, `濯雨时·持续攻击${index + 1}`, frame, 0.1193, 'skill'))
       .concat(hit('e2-final', '濯雨时·终击', 57, 0.7158, 'skill')),
     resourceChanges: [{ frameOffset: 36, label: '前台施放回复芳菲信', forte2: 100 }, { frameOffset: 57, label: '技能命中合计', resonanceEnergy: 2.27, concerto: 7.2 }],
-    resourceNotes: '0链口径：前台施放回复100芳菲信；不计3链点翠效果',
+    resourceNotes: '前台施放回复100芳菲信；3链会获得点翠，直出第4段时追加资源',
     source: 'SkillId 1005702；动作表 E2-濯雨时 3653:3655',
   },
   suisui_echo: {

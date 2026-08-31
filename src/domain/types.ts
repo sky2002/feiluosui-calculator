@@ -2,6 +2,8 @@ export type ActorId = 'hiyuki' | 'lucilla' | 'suisui';
 export type RotationId = 'stable-3-iai';
 export type DamageClass = 'direct' | 'frostbite' | 'harmony';
 export type EffectKind = 'buff' | 'debuff';
+export type ResonanceChain = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+export type WeaponRank = 1 | 2 | 3 | 4 | 5;
 export type DamageTag =
   | 'normal'
   | 'heavy'
@@ -52,8 +54,8 @@ export interface ActorBuild {
   actorId: ActorId;
   level: 90;
   skillLevel: 10;
-  chain: 0;
-  weaponRank: 1;
+  chain: ResonanceChain;
+  weaponRank: WeaponRank;
   echoes: EchoPieceConfig[];
 }
 
@@ -150,6 +152,7 @@ export interface ResourceRequirement extends Partial<ResourceVector> {
 }
 
 export interface EffectModifier {
+  multiplierBonus?: number;
   attackPct?: number;
   hpPct?: number;
   damageBonus?: number;
@@ -471,6 +474,8 @@ export interface SimulationResult {
   segments: DamageSegmentAudit[];
   triggerAudits: TriggerAudit[];
   effects: ActiveEffect[];
+  /** 按当前链阶派生后的实际首次启动轴。 */
+  startupActions: ScheduledAction[];
   startupHits: HitAudit[];
   startupSegments: DamageSegmentAudit[];
   startupTriggerAudits: TriggerAudit[];

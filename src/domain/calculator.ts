@@ -1,6 +1,6 @@
-import { ACTORS, FIXED_MAIN_STATS, MAIN_STAT_LABELS, MAIN_STAT_VALUES, SUBSTAT_OPTIONS, TARGET_DESTRUCTION_TIERS } from '@/src/data/team';
+import { ACTORS, FIXED_MAIN_STATS, MAIN_STAT_LABELS, MAIN_STAT_VALUES, SUBSTAT_OPTIONS, TARGET_DESTRUCTION_TIERS, weaponRefinementValues } from '@/src/data/team';
 import { ACTIONS } from '@/src/data/rotations';
-import { actionEventOccurs, auditActionResources, rotationCycleFrames } from './timeline';
+import { actionEventOccurs, auditActionResources, emptyResources, hiyukiChainAdjustedStartupActions, rotationCycleFrames } from './timeline';
 import type {
   ActiveEffect,
   ActorId,
@@ -64,17 +64,18 @@ export function calculateDirectDamage(input: {
 
 export function calculateFrostbiteDamage(input: {
   statusMv: number; amplify?: number; attackerLevel?: number; enemyDefense?: number;
-  resistance?: number; defReduction?: number;
+  resistance?: number; defReduction?: number; independent?: number;
 }) {
   const baseDamage = FROST_BASE * input.statusMv;
   // 霜冻/霜渐专项加深属于同一乘区：各来源先相加，再统一计算 1 + 加深合计。
   const amplifyMultiplier = Math.max(0, 1 + (input.amplify ?? 0));
   const defense = defenseMultiplier(input.attackerLevel ?? 90, input.enemyDefense ?? 1592, 0, input.defReduction ?? 0);
   const resistance = resistanceMultiplier(input.resistance ?? 0.2);
-  const unroundedDamage = baseDamage * amplifyMultiplier * defense * resistance;
+  const independentMultiplier = input.independent ?? 1;
+  const unroundedDamage = baseDamage * amplifyMultiplier * independentMultiplier * defense * resistance;
   // 异常伤害表使用 CEILING(..., 1)，每一段效应伤害独立向上取整。
   const damage = Math.ceil(unroundedDamage);
-  return { baseDamage, amplifyMultiplier, defenseMultiplier: defense,
+  return { baseDamage, amplifyMultiplier, independentMultiplier, defenseMultiplier: defense,
     resistanceMultiplier: resistance, unroundedDamage, damage };
 }
 
@@ -117,6 +118,7 @@ const pctSubstats = new Set<SubstatId>([
 
 export function buildPanel(build: BuildConfig, actorId: ActorId): ActorPanel {
   const actor = ACTORS[actorId];
+  const weaponRefinement = weaponRefinementValues(actorId, build.actors[actorId].weaponRank);
   const breakdown: ActorPanel['breakdown'] = {
     baseAttack: [], attackPct: [], flatAttack: [], baseHp: [], hpPct: [], flatHp: [], critRate: [], critDamage: [],
     glacioDamage: [], normalDamage: [], heavyDamage: [], skillDamage: [], liberationDamage: [], echoDamage: [],
@@ -132,8 +134,8 @@ export function buildPanel(build: BuildConfig, actorId: ActorId): ActorPanel {
   if (actor.inherentAttackPct) breakdown.attackPct.push(item(`${actorId}:inherent-attack`, '角色固有攻击力', `${actor.name} 固有属性`, actor.inherentAttackPct, 'percent'));
   if (actor.inherentHpPct) breakdown.hpPct.push(item(`${actorId}:inherent-hp`, '角色固有生命值', `${actor.name} 固有属性`, actor.inherentHpPct, 'percent'));
   if (actor.inherentCritRate) breakdown.critRate.push(item(`${actorId}:inherent-crit`, '角色固有暴击率', `${actor.name} 固有属性`, actor.inherentCritRate, 'percent'));
-  if ('attackPct' in actor.weapon && actor.weapon.attackPct) breakdown.attackPct.push(item(`${actorId}:weapon-attack-pct`, `${actor.weapon.name}·攻击力`, '武器静态属性', actor.weapon.attackPct, 'percent'));
-  if ('hpPct' in actor.weapon && actor.weapon.hpPct) breakdown.hpPct.push(item(`${actorId}:weapon-hp-pct`, `${actor.weapon.name}·生命值`, '武器静态属性', actor.weapon.hpPct, 'percent'));
+  if ('attackPct' in actor.weapon && actor.weapon.attackPct) breakdown.attackPct.push(item(`${actorId}:weapon-attack-pct`, `${actor.weapon.name}·攻击力`, `武器R${build.actors[actorId].weaponRank}静态属性`, weaponRefinement.staticPct, 'percent'));
+  if ('hpPct' in actor.weapon && actor.weapon.hpPct) breakdown.hpPct.push(item(`${actorId}:weapon-hp-pct`, `${actor.weapon.name}·生命值`, `武器R${build.actors[actorId].weaponRank}静态属性`, weaponRefinement.staticPct, 'percent'));
   if ('critRate' in actor.weapon && actor.weapon.critRate) breakdown.critRate.push(item(`${actorId}:weapon-crit`, `${actor.weapon.name}·暴击率`, '武器副属性', actor.weapon.critRate, 'percent'));
   if (actorId !== 'suisui') breakdown.glacioDamage.push(item(`${actorId}:sonata-2`, '雪落无声之愿2件', '合鸣套装常驻冷凝伤害', 0.1, 'percent'));
   if (actorId === 'hiyuki') {
@@ -195,7 +197,24 @@ export function buildPanel(build: BuildConfig, actorId: ActorId): ActorPanel {
   };
 }
 
-function materializeEffects(rotation: RotationPreset, includePrevious: boolean, invalidActionIds = new Set<string>()) {
+const percentLabel = (value: number) => Number((value * 100).toFixed(2));
+
+function effectRuleForBuild(rule: RotationPreset['effectRules'][number], build: BuildConfig) {
+  if (rule.id.startsWith('hiyuki-weapon')) {
+    const values = weaponRefinementValues('hiyuki', build.actors.hiyuki.weaponRank);
+    if (rule.id === 'hiyuki-weapon') return { ...rule, label: `灼霜·冷凝加深${percentLabel(values.selfAmplify)}%`, modifier: { ...rule.modifier, amplify: values.selfAmplify }, source: `绯雪｜灼霜 R${build.actors.hiyuki.weaponRank}；仅自身，附加霜渐后刷新` };
+    if (rule.id === 'hiyuki-weapon-def') return { ...rule, label: `灼霜·解放无视防御${percentLabel(values.defIgnore)}%`, modifier: { ...rule.modifier, defIgnore: values.defIgnore }, source: `绯雪｜灼霜 R${build.actors.hiyuki.weaponRank}；仅自身解放伤害` };
+    if (rule.id === 'hiyuki-weapon-frost') return { ...rule, label: `灼霜·敌方霜渐承伤+${percentLabel(values.frostAmplify)}%`, modifier: { ...rule.modifier, frostAmplify: values.frostAmplify }, source: `绯雪｜灼霜 R${build.actors.hiyuki.weaponRank}；仅绯雪前台范围内` };
+  }
+  if (rule.id === 'lucilla-weapon' || rule.id === 'lucilla-self') {
+    const values = weaponRefinementValues('lucilla', build.actors.lucilla.weaponRank);
+    if (rule.id === 'lucilla-weapon') return { ...rule, label: `存帧·全队攻击${percentLabel(values.teamAttackPct)}%`, modifier: { ...rule.modifier, attackPct: values.teamAttackPct }, source: `洛瑟菈｜存帧 R${build.actors.lucilla.weaponRank}；附加霜渐后刷新30秒` };
+    return { ...rule, label: `存帧·自身冷凝伤害+${percentLabel(values.selfDamageBonus)}%`, modifier: { ...rule.modifier, damageBonus: values.selfDamageBonus }, source: `洛瑟菈｜存帧 R${build.actors.lucilla.weaponRank}；仅自身，附加霜渐后刷新12秒` };
+  }
+  return rule;
+}
+
+function materializeEffects(rotation: RotationPreset, includePrevious: boolean, build: BuildConfig, invalidActionIds = new Set<string>()) {
   const effects: ActiveEffect[] = [];
   const occurrences = new Map<string, number>();
   const obsoleteStaticEffects = new Set([
@@ -212,11 +231,12 @@ function materializeEffects(rotation: RotationPreset, includePrevious: boolean, 
       // 旧浏览器存档曾把雪锈写成“绯雪变奏时直接三层”；现在由事件状态机动态生成。
       if (obsoleteStaticEffects.has(rule.id)) continue;
       if (rule.triggerActionKey !== scheduled.actionKey || (rule.triggerOccurrence && rule.triggerOccurrence !== occurrence)) continue;
+      const adjustedRule = effectRuleForBuild(rule, build);
       const actionTimeStop = ACTIONS[scheduled.actionKey]?.timeStopFrames ?? 0;
-      const startFrame = scheduled.startFrame + Math.max(0, rule.startOffsetFrames - actionTimeStop);
-      effects.push({ ...rule, startFrame, endFrame: startFrame + rule.durationFrames });
-      if (includePrevious && startFrame + rule.durationFrames > rotation.cycleFrames) {
-        effects.push({ ...rule, id: `${rule.id}-previous`, label: `${rule.label}（上轮）`, startFrame: startFrame - rotation.cycleFrames, endFrame: startFrame + rule.durationFrames - rotation.cycleFrames });
+      const startFrame = scheduled.startFrame + Math.max(0, adjustedRule.startOffsetFrames - actionTimeStop);
+      effects.push({ ...adjustedRule, startFrame, endFrame: startFrame + adjustedRule.durationFrames });
+      if (includePrevious && startFrame + adjustedRule.durationFrames > rotation.cycleFrames) {
+        effects.push({ ...adjustedRule, id: `${adjustedRule.id}-previous`, label: `${adjustedRule.label}（上轮）`, startFrame: startFrame - rotation.cycleFrames, endFrame: startFrame + adjustedRule.durationFrames - rotation.cycleFrames });
       }
     }
   }
@@ -247,12 +267,13 @@ function sumModifiers(effects: ActiveEffect[]): Required<EffectModifier> {
     if (effect.auditOnly) return sum;
     for (const key of Object.keys(sum) as (keyof EffectModifier)[]) sum[key] += effect.modifier[key] ?? 0;
     return sum;
-  }, { attackPct: 0, hpPct: 0, damageBonus: 0, amplify: 0, critRate: 0, critDamage: 0, resistanceShred: 0, defIgnore: 0, frostAmplify: 0, harmonyAmplify: 0, defReduction: 0, independent: 0 });
+  }, { multiplierBonus: 0, attackPct: 0, hpPct: 0, damageBonus: 0, amplify: 0, critRate: 0, critDamage: 0, resistanceShred: 0, defIgnore: 0, frostAmplify: 0, harmonyAmplify: 0, defReduction: 0, independent: 0 });
 }
 
 function effectAudit(effects: ActiveEffect[], frame: number) {
   return effects.map((effect) => {
     const impacts: Array<{ zone: import('./types').FormulaZone; stat: string; value: number }> = [];
+    if (effect.modifier.multiplierBonus) impacts.push({ zone: '技能倍率', stat: '伤害倍率提升', value: effect.modifier.multiplierBonus });
     if (effect.modifier.attackPct) impacts.push({ zone: '缩放属性', stat: '攻击力%', value: effect.modifier.attackPct });
     if (effect.modifier.hpPct) impacts.push({ zone: '缩放属性', stat: '生命值%', value: effect.modifier.hpPct });
     if (effect.modifier.damageBonus) impacts.push({ zone: '增伤区', stat: '伤害加成', value: effect.modifier.damageBonus });
@@ -330,6 +351,8 @@ function makeDirectAudit(args: {
     ...effectFormulaItems(buffs, usesHp ? 'hpPct' : 'attackPct', `${statLabel}%`),
   ];
   const flatItems = usesHp ? args.panel.breakdown.flatHp : args.panel.breakdown.flatAttack;
+  const multiplierItems = effectFormulaItems(buffs, 'multiplierBonus', '伤害倍率提升');
+  const effectiveMv = args.mv * (1 + buffMod.multiplierBonus);
   const damageBonusItems = [
     ...args.panel.breakdown.glacioDamage,
     ...tagBonusItems(args.panel, args.tag),
@@ -349,7 +372,7 @@ function makeDirectAudit(args: {
   const defReductionItems = effectFormulaItems(debuffs, 'defReduction', '敌方防御降低');
   const resistanceShredItems = effectFormulaItems(debuffs, 'resistanceShred', '冷凝抗性降低');
   const result = calculateDirectDamage({
-    scaler, mv: args.mv, damageBonus: args.panel.glacioDamage + tagBonus(args.panel, args.tag) + buffMod.damageBonus,
+    scaler, mv: effectiveMv, damageBonus: args.panel.glacioDamage + tagBonus(args.panel, args.tag) + buffMod.damageBonus,
     amplify: buffMod.amplify + debuffMod.amplify, critRate: args.panel.critRate + buffMod.critRate, critDamage: args.panel.critDamage + buffMod.critDamage,
     enemyDefense: args.build.target.defense, resistance: args.build.target.resistance - debuffMod.resistanceShred,
     defIgnore: (args.defIgnore ?? 0) + buffMod.defIgnore, defReduction: debuffMod.defReduction, independent: 1 + buffMod.independent,
@@ -357,7 +380,7 @@ function makeDirectAudit(args: {
   return {
     hitId: args.hitId, actionId: args.actionId, frame: args.frame, actorId: args.actorId,
     actorName: ACTORS[args.actorId].name, actionName: args.actionName, hitLabel: args.hitLabel,
-    damageClass: 'direct', tag: args.tag, mv: args.mv, scaler, baseDamage: result.baseDamage,
+    damageClass: 'direct', tag: args.tag, mv: effectiveMv, scaler, baseDamage: result.baseDamage,
     damageBonusMultiplier: result.damageBonusMultiplier, amplifyMultiplier: result.amplifyMultiplier,
     defenseMultiplier: result.defenseMultiplier, resistanceMultiplier: result.resistanceMultiplier,
     critRate: args.panel.critRate + buffMod.critRate, critDamage: args.panel.critDamage + buffMod.critDamage,
@@ -372,9 +395,10 @@ function makeDirectAudit(args: {
           { label: `${statLabel}百分比`, subtotal: panelPct + dynamicPct, expression: '所有静态词条与当前命中Buff相加', items: pctItems },
           { label: `固定${statLabel}`, subtotal: flatStat, expression: '声骸固定主属性与固定副词条相加', items: flatItems },
         ] },
-      { zone: '技能倍率', value: args.mv, expression: `${(args.mv * 100).toFixed(2)}%`, breakdown: [{ label: '动作倍率', subtotal: args.mv, items: [
-        { id: `${args.hitId}:mv`, label: args.hitLabel, source: args.source, value: args.mv, unit: 'percent' },
-      ] }] },
+      { zone: '技能倍率', value: effectiveMv, expression: `${(args.mv * 100).toFixed(2)}% × (1 + ${buffMod.multiplierBonus.toFixed(4)})`, breakdown: [
+        { label: '动作基础倍率', subtotal: args.mv, items: [{ id: `${args.hitId}:mv`, label: args.hitLabel, source: args.source, value: args.mv, unit: 'percent' }] },
+        { label: '共鸣链倍率提升', subtotal: buffMod.multiplierBonus, items: multiplierItems },
+      ] },
       { zone: '增伤区', value: result.damageBonusMultiplier, expression: `1 + ${sumFormulaItems(damageBonusItems).toFixed(4)}`,
         breakdown: [{ label: '伤害加成', subtotal: sumFormulaItems(damageBonusItems), items: damageBonusItems }] },
       { zone: '加深区', value: result.amplifyMultiplier, expression: `1 + ${sumFormulaItems(amplifyItems).toFixed(4)}`,
@@ -418,10 +442,16 @@ function makeFrostAudit(args: {
     ...effectFormulaItems(buffs, 'frostAmplify', '霜冻/霜渐专项加深'),
     ...effectFormulaItems(debuffs, 'frostAmplify', '霜冻/霜渐专项加深'),
   ];
+  const independent = buffMod.independent + debuffMod.independent;
+  const independentItems = [
+    ...effectFormulaItems(buffs, 'independent', '最终伤害提升'),
+    ...effectFormulaItems(debuffs, 'independent', '最终伤害提升'),
+  ];
   const defReductionItems = effectFormulaItems(debuffs, 'defReduction', '敌方防御降低');
   const resistanceShredItems = effectFormulaItems(debuffs, 'resistanceShred', '冷凝抗性降低');
   const result = calculateFrostbiteDamage({ statusMv: args.statusMv, amplify: frostAmplify,
-    enemyDefense: args.build.target.defense, resistance: args.build.target.resistance - debuffMod.resistanceShred, defReduction: debuffMod.defReduction });
+    independent: 1 + independent, enemyDefense: args.build.target.defense,
+    resistance: args.build.target.resistance - debuffMod.resistanceShred, defReduction: debuffMod.defReduction });
   return {
     hitId: args.hitId, actionId: args.actionId, frame: args.frame, actorId: args.actorId,
     actorName: ACTORS[args.actorId].name, actionName: args.actionName, hitLabel: args.hitLabel,
@@ -444,7 +474,7 @@ function makeFrostAudit(args: {
         ? `1 + ${frostAmplify.toFixed(4)}（同一专项加深区相加）`
         : '无异常伤害专项加深', breakdown: [{ label: '异常伤害专项加深', subtotal: frostAmplify, items: frostAmplifyItems }] },
       { zone: '暴击区', value: 1, expression: '不可暴击', breakdown: [{ label: '暴击规则', subtotal: 1, expression: '霜冻/霜渐伤害固定不暴击', items: [] }] },
-      { zone: '独立乘区', value: 1, expression: '1.0000', breakdown: [{ label: '独立乘区', subtotal: 1, expression: '当前公式无额外独立乘算', items: [] }] },
+      { zone: '独立乘区', value: result.independentMultiplier, expression: `1 + ${independent.toFixed(4)}`, breakdown: [{ label: '最终伤害提升', subtotal: independent, expression: independent ? '最终伤害提升独立于异常专项加深' : '当前无额外独立乘算', items: independentItems }] },
       { zone: '防御区', value: result.defenseMultiplier, expression: `1520 / [1520 + ${args.build.target.defense} × (1-${sumFormulaItems(defReductionItems).toFixed(4)})]`, breakdown: [
         { label: '敌方基础防御', subtotal: args.build.target.defense, items: [{ id: 'target:defense', label: '目标防御力', source: `${args.build.target.level}级目标配置`, value: args.build.target.defense, unit: 'flat' }] },
         { label: '防御降低', subtotal: sumFormulaItems(defReductionItems), items: defReductionItems },
@@ -666,36 +696,92 @@ function runOnce(
   initialPendingSnowTransferActorId?: ActorId,
   initialFrostStacks = 0,
   initialPendingResourceEvents: ReturnType<typeof auditActionResources>['pendingResourceEvents'] = [],
+  initialSuisuiChain3CooldownFrames = 0,
+  initialSuisuiChain3Token = false,
+  initialHiyukiChain1A1Ready = false,
+  initialHiyukiChain1A2Ready = false,
+  initialHiyukiChain2SkillBonuses = 0,
 ) {
   const panels = Object.fromEntries((Object.keys(ACTORS) as ActorId[]).map((id) => [id, buildPanel(build, id)])) as Record<ActorId, ActorPanel>;
   const energyRegen = Object.fromEntries((Object.keys(ACTORS) as ActorId[]).map((id) => [id, panels[id].energyRegen])) as Record<ActorId, number>;
+  const freshStartup = !includePrevious && initialState == null;
+  const resourceInitialState = initialState ?? Object.fromEntries(
+    (Object.keys(ACTORS) as ActorId[]).map((id) => [id, emptyResources(id)]),
+  ) as Record<ActorId, ReturnType<typeof emptyResources>>;
+  let hiyukiChain2SkillBonuses = initialHiyukiChain2SkillBonuses;
+  if (freshStartup && build.actors.hiyuki.chain >= 2) {
+    // 2链无常世：战前脱战满4秒，并按预求身预热计算武霜与后两次技能的寒意强化。
+    resourceInitialState.hiyuki.forte4 = 3;
+    resourceInitialState.hiyuki.forte2 = 3;
+    hiyukiChain2SkillBonuses = 2;
+  }
   const resourceAudit = auditActionResources(
     rotation.actions,
     energyRegen,
-    initialState,
+    resourceInitialState,
     initialIntroToken,
     initialWeaponConcertoCooldownFrames,
     rotation.cycleFrames,
     initialPendingResourceEvents,
+    build,
+    initialSuisuiChain3CooldownFrames,
+    initialSuisuiChain3Token,
+    hiyukiChain2SkillBonuses,
   );
   const invalidActionIds = new Set(resourceAudit.invalidActionIds);
   const suisuiErPercent = panels.suisui.energyRegen * 100;
   const mistAttack = Math.min(0.5, Math.max(0, (suisuiErPercent - 200) / 0.12 * 0.001));
   const featherAttack = Math.min(0.25, panels.suisui.energyRegen * 0.1);
   const shadowDamage = Math.min(0.12, Math.max(0, suisuiErPercent - 200) * 0.002);
-  const effects = materializeEffects(rotation, includePrevious, invalidActionIds).map((effect) => {
+  const effects = materializeEffects(rotation, includePrevious, build, invalidActionIds).map((effect) => {
     if (effect.id.startsWith('mist')) return { ...effect, label: `烟岚·攻击提升${(mistAttack * 100).toFixed(1)}%`, modifier: { ...effect.modifier, attackPct: mistAttack } };
     if (effect.id.startsWith('feather-')) return { ...effect, label: effect.label.replace('25%', `${(featherAttack * 100).toFixed(1)}%`), modifier: { ...effect.modifier, attackPct: featherAttack } };
     if (effect.id.startsWith('suisui-shadow-')) return { ...effect, label: `重明照影·伤害提升${(shadowDamage * 100).toFixed(1)}%`, modifier: { ...effect.modifier, damageBonus: shadowDamage } };
     return effect;
   });
+  const pushBuildEffect = (effect: ActiveEffect) => {
+    effects.push(effect);
+    if (includePrevious && effect.endFrame > rotation.cycleFrames) {
+      effects.push({ ...effect, id: `${effect.id}-previous`, label: `${effect.label}（上轮）`,
+        startFrame: effect.startFrame - rotation.cycleFrames, endFrame: effect.endFrame - rotation.cycleFrames });
+    }
+  };
+  if (build.actors.hiyuki.chain >= 4) {
+    const triggerKeys = new Set(['hiyuki_skill_normal', 'hiyuki_skill_ground', 'hiyuki_skill_air']);
+    for (const scheduled of rotation.actions.filter((item) => triggerKeys.has(item.actionKey) && !invalidActionIds.has(item.id))) {
+      pushBuildEffect({ id: `hiyuki-chain4-${scheduled.id}`, label: '绯雪4链·全队伤害+20%', sourceActorId: 'hiyuki', kind: 'buff',
+        startFrame: scheduled.startFrame, endFrame: scheduled.startFrame + 1800, targetActors: 'team', damageClasses: ['direct'],
+        modifier: { damageBonus: 0.2 }, source: '绯雪｜4链·有如苇草浮沉；施放共鸣技能后持续30秒' });
+    }
+  }
+  if (build.actors.lucilla.chain >= 1) {
+    for (const scheduled of rotation.actions.filter((item) => item.actionKey === 'lucilla_skill' && !invalidActionIds.has(item.id))) {
+      const startFrame = scheduled.startFrame + 70;
+      pushBuildEffect({ id: `lucilla-chain1-${scheduled.id}`, label: '洛瑟菈1链·暴击+20%', sourceActorId: 'lucilla', kind: 'buff',
+        startFrame, endFrame: startFrame + 600, targetActors: ['lucilla'], damageClasses: ['direct'],
+        modifier: { critRate: 0.2 }, source: '洛瑟菈｜1链·遥远的晌午；施放追光后持续10秒' });
+    }
+  }
+  if (build.actors.lucilla.chain >= 2) {
+    for (const scheduled of rotation.actions.filter((item) => item.actionKey === 'lucilla_liberation' && !invalidActionIds.has(item.id))) {
+      const finisher = rotation.actions.find((item) => item.startFrame >= scheduled.startFrame
+        && item.actionKey === 'lucilla_enhanced_a4' && !invalidActionIds.has(item.id));
+      const endFrame = (finisher?.startFrame ?? scheduled.startFrame + 600) + 1800;
+      pushBuildEffect({ id: `lucilla-chain2-${scheduled.id}`, label: '洛瑟菈2链·霜渐效应加深80%', sourceActorId: 'lucilla', kind: 'debuff',
+        startFrame: scheduled.startFrame, endFrame, targetActors: 'team', damageClasses: ['frostbite'],
+        modifier: { frostAmplify: 0.8 }, source: '洛瑟菈｜2链·酣睡的月光；霜渐模态追忆期间及退出后30秒' });
+    }
+  }
+  const hiyukiWeapon = weaponRefinementValues('hiyuki', build.actors.hiyuki.weaponRank);
+  const lucillaWeapon = weaponRefinementValues('lucilla', build.actors.lucilla.weaponRank);
+  const suisuiWeapon = weaponRefinementValues('suisui', build.actors.suisui.weaponRank);
   effects.push(
-    { id: 'panel-hiyuki-weapon-attack', label: '灼霜·攻击+12%', sourceActorId: 'hiyuki', kind: 'buff', startFrame: -99999, endFrame: 99999,
-      targetActors: ['hiyuki'], damageClasses: ['direct'], modifier: { attackPct: 0.12 }, source: '绯雪｜灼霜 R1；仅自身，已计入面板', auditOnly: true },
-    { id: 'panel-lucilla-weapon-attack', label: '存帧·攻击+12%', sourceActorId: 'lucilla', kind: 'buff', startFrame: -99999, endFrame: 99999,
-      targetActors: ['lucilla'], damageClasses: ['direct'], modifier: { attackPct: 0.12 }, source: '洛瑟菈｜存帧 R1；仅自身，已计入面板', auditOnly: true },
-    { id: 'panel-suisui-weapon-hp', label: '栖霞饮露·生命+12%', sourceActorId: 'suisui', kind: 'buff', startFrame: -99999, endFrame: 99999,
-      targetActors: ['suisui'], damageClasses: ['direct'], modifier: { hpPct: 0.12 }, source: '穗穗｜栖霞饮露 R1；仅自身，已计入面板', auditOnly: true },
+    { id: 'panel-hiyuki-weapon-attack', label: `灼霜·攻击+${percentLabel(hiyukiWeapon.staticPct)}%`, sourceActorId: 'hiyuki', kind: 'buff', startFrame: -99999, endFrame: 99999,
+      targetActors: ['hiyuki'], damageClasses: ['direct'], modifier: { attackPct: hiyukiWeapon.staticPct }, source: `绯雪｜灼霜 R${build.actors.hiyuki.weaponRank}；仅自身，已计入面板`, auditOnly: true },
+    { id: 'panel-lucilla-weapon-attack', label: `存帧·攻击+${percentLabel(lucillaWeapon.staticPct)}%`, sourceActorId: 'lucilla', kind: 'buff', startFrame: -99999, endFrame: 99999,
+      targetActors: ['lucilla'], damageClasses: ['direct'], modifier: { attackPct: lucillaWeapon.staticPct }, source: `洛瑟菈｜存帧 R${build.actors.lucilla.weaponRank}；仅自身，已计入面板`, auditOnly: true },
+    { id: 'panel-suisui-weapon-hp', label: `栖霞饮露·生命+${percentLabel(suisuiWeapon.staticPct)}%`, sourceActorId: 'suisui', kind: 'buff', startFrame: -99999, endFrame: 99999,
+      targetActors: ['suisui'], damageClasses: ['direct'], modifier: { hpPct: suisuiWeapon.staticPct }, source: `穗穗｜栖霞饮露 R${build.actors.suisui.weaponRank}；仅自身，已计入面板`, auditOnly: true },
     { id: 'panel-hiyuki-sonata-2', label: '雪落无声之愿2件·冷凝+10%', sourceActorId: 'hiyuki', kind: 'buff', startFrame: -99999, endFrame: 99999,
       targetActors: ['hiyuki'], damageClasses: ['direct'], modifier: { damageBonus: 0.1 }, source: '绯雪｜雪落无声之愿2件；仅自身，已计入面板', auditOnly: true },
     { id: 'panel-lucilla-sonata-2', label: '雪落无声之愿2件·冷凝+10%', sourceActorId: 'lucilla', kind: 'buff', startFrame: -99999, endFrame: 99999,
@@ -747,9 +833,15 @@ function runOnce(
   let lucillaFilm = 0;
   let filmInitialized = false;
   let lastFilmTrigger = -Infinity;
+  let lucillaMemories = 0;
+  let lucillaMemoriesInitialized = false;
+  let lucillaAttackStacks = 0;
+  let hiyukiChain1A1Ready = initialHiyukiChain1A1Ready;
+  let hiyukiChain1A2Ready = initialHiyukiChain1A2Ready;
   let lastSnowExtension = initialLastSnowExtension;
   let snowExtensionCount = initialSnowExtensionCount;
   const snowRustContributors = new Set<ActorId>(initialSnowRustContributors);
+  if (build.actors.hiyuki.chain >= 3) snowRustContributors.add('hiyuki');
   const snowTokens = new Set<ActorId>(initialSnowTokens);
   const snowReadyAt: Record<ActorId, number> = {
     hiyuki: initialSnowReadyFrames.hiyuki ?? 0,
@@ -798,6 +890,11 @@ function runOnce(
     triggerCounter += 1;
     triggerAudits.push({ id: `${actionId}:trigger-${triggerCounter}`, actionId, frame, actorId,
       actorName: ACTORS[actorId].name, kind, label, detail });
+  }
+
+  if (freshStartup && build.actors.hiyuki.chain >= 2) {
+    const anchor = rotation.actions.find((scheduled) => ACTIONS[scheduled.actionKey]?.actorId === 'hiyuki');
+    if (anchor) recordTrigger(anchor.id, 0, 'hiyuki', 'resource', '绯雪2链·非战斗资源回复', '锻雪·归刃+3 · 预求身下武霜·居合+3 · 后续2次白玉切/落华各额外回复50点寒意');
   }
 
   function recordEffectStack(
@@ -859,20 +956,20 @@ function runOnce(
     if (activeWeaponWindow && activeWeaponWindow.endFrame >= frame) {
       activeWeaponWindow.endFrame = endFrame;
       weaponWindowActionIds.set(activeWeaponWindow.id, actionId);
-      recordTrigger(actionId, frame, 'suisui', 'status', '栖霞饮露·全队攻击20%刷新', `【染雪色】与【生漪】交集延长至 ${endFrame}F`);
+      recordTrigger(actionId, frame, 'suisui', 'status', `栖霞饮露·全队攻击${percentLabel(suisuiWeapon.teamAttackPct)}%刷新`, `【染雪色】与【生漪】交集延长至 ${endFrame}F`);
       return;
     }
     weaponWindowCount += 1;
     const effect: ActiveEffect = {
       id: weaponWindowCount === 1 ? 'suisui-weapon' : `suisui-weapon-${weaponWindowCount}`,
-      label: '栖霞饮露·全队攻击20%', sourceActorId: 'suisui', kind: 'buff', startFrame: frame, endFrame,
-      targetActors: 'team', damageClasses: ['direct'], modifier: { attackPct: 0.2 },
-      source: '穗穗｜栖霞饮露 R1；【染雪色】与【生漪】同时持有',
+      label: `栖霞饮露·全队攻击${percentLabel(suisuiWeapon.teamAttackPct)}%`, sourceActorId: 'suisui', kind: 'buff', startFrame: frame, endFrame,
+      targetActors: 'team', damageClasses: ['direct'], modifier: { attackPct: suisuiWeapon.teamAttackPct },
+      source: `穗穗｜栖霞饮露 R${build.actors.suisui.weaponRank}；【染雪色】与【生漪】同时持有`,
     };
     effects.push(effect);
     activeWeaponWindow = effect;
     weaponWindowActionIds.set(effect.id, actionId);
-    recordTrigger(actionId, frame, 'suisui', 'status', '栖霞饮露·全队攻击20%生效', `交集窗口 ${frame}F → ${endFrame}F`);
+    recordTrigger(actionId, frame, 'suisui', 'status', `${effect.label}生效`, `交集窗口 ${frame}F → ${endFrame}F`);
   }
 
   function refreshSuisuiWeaponStatus(status: 'dye' | 'ripple', frame: number, actionId: string, source: string) {
@@ -893,15 +990,16 @@ function runOnce(
   }
 
   function causeSuisuiHeal(frame: number, actionId: string, label: string) {
-    recordTrigger(actionId, frame, 'suisui', 'heal', label, '治疗视为成功执行；计算器不模拟实际生命值缺口');
+    const chainDetail = build.actors.suisui.chain >= 4 && /润物|春生/.test(label) ? '；4链治疗量+50%' : '';
+    recordTrigger(actionId, frame, 'suisui', 'heal', label, `治疗视为成功执行；计算器不模拟实际生命值缺口${chainDetail}`);
     refreshSuisuiWeaponStatus('ripple', frame, actionId, label);
   }
 
-  function refreshShadow(frame: number, actionId: string, source: string) {
+  function refreshShadow(frame: number, actionId: string, source: string, durationFrames = 360) {
     refreshNonStackingEffect({ id: 'suisui-shadow', label: `重明照影·伤害提升${(shadowDamage * 100).toFixed(1)}%`,
-      sourceActorId: 'suisui', kind: 'buff', startFrame: frame, endFrame: frame + 360, targetActors: 'team',
+      sourceActorId: 'suisui', kind: 'buff', startFrame: frame, endFrame: frame + durationFrames, targetActors: 'team',
       damageClasses: ['direct'], modifier: { damageBonus: shadowDamage }, source }, frame);
-    recordTrigger(actionId, frame, 'suisui', 'status', '重明照影刷新', `同名效果不叠加，持续至 ${frame + 360}F`);
+    recordTrigger(actionId, frame, 'suisui', 'status', '重明照影刷新', `同名效果不叠加，持续至 ${frame + durationFrames}F`);
   }
 
   function refreshMist(frame: number, actionId: string, consumed: number) {
@@ -911,23 +1009,88 @@ function runOnce(
     recordTrigger(actionId, frame, 'hiyuki', 'consume', '烟岚触发', `本次实际消耗 ${consumed} 层霜渐；攻击提升持续至 ${frame + 360}F`);
   }
 
+  function refreshChainMist(frame: number, actionId: string) {
+    if (build.actors.suisui.chain < 1) return;
+    refreshNonStackingEffect({ id: 'mist', label: `烟岚·攻击提升${(mistAttack * 100).toFixed(1)}%`, sourceActorId: 'suisui',
+      kind: 'buff', startFrame: frame, endFrame: frame + 360, targetActors: ['hiyuki'], damageClasses: ['direct'],
+      modifier: { attackPct: mistAttack }, source: '穗穗｜1链·簌簌惊弦；烟岚持有者附加或触发异常效应伤害后刷新6秒' }, frame);
+    recordTrigger(actionId, frame, 'hiyuki', 'status', '穗穗1链·烟岚触发', `附加或触发霜渐效应伤害；攻击提升持续至 ${frame + 360}F`);
+  }
+
+  function refreshChainFrostCrit(actorId: ActorId, frame: number, actionId: string) {
+    if (build.actors.suisui.chain < 2 || frame < fieldActivation || frame >= fieldActivation + 1800) return;
+    refreshNonStackingEffect({ id: `suisui-chain2-${actorId}`, label: '穗穗2链·暴击伤害+50%', sourceActorId: 'suisui',
+      kind: 'buff', startFrame: frame, endFrame: fieldActivation + 1800, targetActors: [actorId], damageClasses: ['direct'],
+      modifier: { critDamage: 0.5 }, source: '穗穗｜2链·梦中的桃源；领域内触发对应异常效应伤害' }, frame);
+    recordTrigger(actionId, frame, actorId, 'status', '穗穗2链·暴击伤害+50%', `持续至领域结束 ${fieldActivation + 1800}F`);
+  }
+
+  function chainHitEffects(actionKey: string, hitId: string, actorId: ActorId, frame: number): ActiveEffect[] {
+    const result: ActiveEffect[] = [];
+    const add = (id: string, label: string, modifier: EffectModifier, source: string) => result.push({
+      id: `${id}-${frame}-${hitId}`, label, sourceActorId: actorId, kind: 'buff', startFrame: frame, endFrame: frame + 1,
+      targetActors: [actorId], damageClasses: ['direct'], modifier, source,
+    });
+    const hiyukiPrequestActions = new Set([
+      'hiyuki_3a', 'hiyuki_prequest_a1', 'hiyuki_prequest_a2', 'hiyuki_prequest_a3', 'hiyuki_prequest_a4',
+      'hiyuki_prequest_a5', 'hiyuki_prequest_dodge_counter', 'hiyuki_prequest_air_a1', 'hiyuki_prequest_air_a2',
+      'hiyuki_prequest_air_plunge', 'hiyuki_prequest_heavy',
+    ]);
+    if (build.actors.hiyuki.chain >= 1 && hiyukiPrequestActions.has(actionKey))
+      add('hiyuki-chain1', '绯雪1链·伤害倍率+120%', { multiplierBonus: 1.2 }, '绯雪｜1链·不见春；预求身普攻/重击/空中攻击/闪避反击');
+    if (build.actors.hiyuki.chain >= 2 && actionKey === 'hiyuki_iai')
+      add('hiyuki-chain2', '绯雪2链·居合伤害倍率+125%', { multiplierBonus: 1.25 }, '绯雪｜2链·于无声处冰冷燃烧');
+    if (build.actors.hiyuki.chain >= 3 && ['hiyuki_cold_cluster', 'hiyuki_heavy_frost'].includes(actionKey))
+      add('hiyuki-chain3', '绯雪3链·伤害倍率+160%', { multiplierBonus: 1.6 }, '绯雪｜3链·我身无我亦无穷；寒簇/枯霜');
+    if (build.actors.hiyuki.chain >= 5 && ['hiyuki_skill_normal', 'hiyuki_skill_ground', 'hiyuki_skill_air'].includes(actionKey))
+      add('hiyuki-chain5', '绯雪5链·技能伤害倍率+80%', { multiplierBonus: 0.8 }, '绯雪｜5链·千祈万愿尽求我身');
+    if (build.actors.hiyuki.chain >= 6 && ['hiyuki_liberation_1', 'hiyuki_liberation_2'].includes(actionKey))
+      add('hiyuki-chain6', '绯雪6链·见心/归刃暴击伤害+500%', { critDamage: 5 }, '绯雪｜6链·纵使前路永夜无终');
+
+    const lucillaForget = ['lucilla_enhanced_a3', 'lucilla_memory_ba'].includes(actionKey) && /^forget-?\d/.test(hitId);
+    const lucillaFinisher = (actionKey === 'lucilla_enhanced_a4' && /^(f\d|final)$/.test(hitId))
+      || (actionKey === 'lucilla_memory_ba' && hitId.startsWith('finish-'));
+    if (build.actors.lucilla.chain >= 3 && lucillaFinisher)
+      add('lucilla-chain3', '洛瑟菈3链·断舍离伤害倍率+100%', { multiplierBonus: 1 }, '洛瑟菈｜3链·冻于取景框的烟火');
+    if (build.actors.lucilla.chain >= 5 && lucillaForget)
+      add('lucilla-chain5', '洛瑟菈5链·遗忘伤害倍率+50%', { multiplierBonus: 0.5 }, '洛瑟菈｜5链·未寄出的信');
+    if (build.actors.lucilla.chain >= 6 && lucillaFinisher && lucillaMemories > 0)
+      add('lucilla-chain6', `洛瑟菈6链·断舍离伤害倍率+${lucillaMemories * 200}%`, { multiplierBonus: lucillaMemories * 2 }, `洛瑟菈｜6链·在如烟的时间里张望；${lucillaMemories}层铭记`);
+
+    const suisuiRainActions = new Set(['suisui_rain_a1', 'suisui_rain_a2', 'suisui_rain_a3', 'suisui_rain_ba3', 'suisui_rain_ba4', 'suisui_rain_heavy']);
+    if (build.actors.suisui.chain >= 5 && suisuiRainActions.has(actionKey))
+      add('suisui-chain5', '穗穗5链·濯雨时普攻/重击伤害倍率+100%', { multiplierBonus: 1 }, '穗穗｜5链·风荷凌水清香远');
+    if (build.actors.suisui.chain >= 6 && ['suisui_intro', 'suisui_awaken'].includes(actionKey))
+      add('suisui-chain6', '穗穗6链·泠泠漱玉声/醒春潮暴击伤害+500%', { critDamage: 5 }, '穗穗｜6链·天光云影共徘徊');
+    return result;
+  }
+
   function syncSnowRustEffects(frame: number) {
     const stacks = snowRustContributors.size;
     if (stacks < 1) return;
     const contributors = [...snowRustContributors].map((id) => ACTORS[id].name).join('、');
+    const rustCritDamage = 0.4 + (build.actors.hiyuki.chain >= 6 && stacks >= 2 ? 0.4 : 0);
     upsertEffect({
-      id: 'hiyuki-rust-crit', label: `雪锈${stacks}层·绯雪暴伤+40%`, sourceActorId: 'hiyuki', kind: 'buff',
+      id: 'hiyuki-rust-crit', label: `雪锈${stacks}层·绯雪暴伤+${percentLabel(rustCritDamage)}%`, sourceActorId: 'hiyuki', kind: 'buff',
       startFrame: frame, endFrame: Number.POSITIVE_INFINITY, permanent: true,
-      targetActors: ['hiyuki'], damageClasses: ['direct'], modifier: { critDamage: 0.4 },
-      source: `绯雪｜固有技能·细雪；当前贡献角色：${contributors}；编队前不重置`,
+      targetActors: ['hiyuki'], damageClasses: ['direct'], modifier: { critDamage: rustCritDamage },
+      source: `绯雪｜固有技能·细雪${rustCritDamage > 0.4 ? ' + 6链2层雪锈额外暴伤' : ''}；当前贡献角色：${contributors}；按本次编队状态记录`,
     });
     const frostAmplify = stacks >= 3 ? 0.6 : 0.3;
     upsertEffect({
-      id: 'hiyuki-rust-frost', label: `雪锈${stacks}层·敌方霜冻承伤+${Math.round(frostAmplify * 100)}%`, sourceActorId: 'hiyuki', kind: 'debuff',
+      id: 'hiyuki-rust-frost', label: `雪锈${stacks}层·敌方霜冻承伤+${percentLabel(frostAmplify)}%`, sourceActorId: 'hiyuki', kind: 'debuff',
       startFrame: frame, endFrame: Number.POSITIVE_INFINITY, permanent: true,
       targetActors: 'team', requiredActiveActorId: 'hiyuki', damageClasses: ['frostbite'], modifier: { frostAmplify },
       source: `绯雪｜固有技能·细雪；当前贡献角色：${contributors}；仅绯雪前台范围内`,
     });
+    if (build.actors.hiyuki.chain >= 6 && stacks >= 3) {
+      upsertEffect({
+        id: 'hiyuki-chain6-frost-final', label: '绯雪6链·霜冻最终伤害+25%', sourceActorId: 'hiyuki', kind: 'debuff',
+        startFrame: frame, endFrame: Number.POSITIVE_INFINITY, permanent: true,
+        targetActors: 'team', requiredActiveActorId: 'hiyuki', damageClasses: ['frostbite'], modifier: { independent: 0.25 },
+        source: `绯雪｜6链·纵使前路永夜无终；3层雪锈；当前贡献角色：${contributors}；仅绯雪前台范围内`,
+      });
+    }
   }
 
   if (snowRustContributors.size) syncSnowRustEffects(0);
@@ -950,18 +1113,18 @@ function runOnce(
       refreshSuisuiWeaponStatus('dye', frame, actionId, '穗穗附加霜渐');
     }
     if (actorId === 'hiyuki') {
-      upsertEffect({ id: 'hiyuki-weapon', label: '灼霜·冷凝加深28%', sourceActorId: 'hiyuki', kind: 'buff', startFrame: frame, endFrame: frame + 360,
-        targetActors: ['hiyuki'], damageClasses: ['direct'], modifier: { amplify: 0.28 }, source: '绯雪｜灼霜 R1；仅自身，附加霜渐后刷新6秒' });
-      upsertEffect({ id: 'hiyuki-weapon-def', label: '灼霜·解放无视防御10%', sourceActorId: 'hiyuki', kind: 'buff', startFrame: frame, endFrame: frame + 360,
-        targetActors: ['hiyuki'], damageClasses: ['direct'], tags: ['liberation'], modifier: { defIgnore: 0.1 }, source: '绯雪｜灼霜 R1；仅自身解放伤害' });
-      upsertEffect({ id: 'hiyuki-weapon-frost', label: '灼霜·敌方霜渐承伤+20%', sourceActorId: 'hiyuki', kind: 'debuff', startFrame: frame, endFrame: frame + 360,
-        targetActors: 'team', requiredActiveActorId: 'hiyuki', damageClasses: ['frostbite'], modifier: { frostAmplify: 0.2 }, source: '绯雪｜灼霜 R1；仅绯雪前台范围内' });
+      upsertEffect({ id: 'hiyuki-weapon', label: `灼霜·冷凝加深${percentLabel(hiyukiWeapon.selfAmplify)}%`, sourceActorId: 'hiyuki', kind: 'buff', startFrame: frame, endFrame: frame + 360,
+        targetActors: ['hiyuki'], damageClasses: ['direct'], modifier: { amplify: hiyukiWeapon.selfAmplify }, source: `绯雪｜灼霜 R${build.actors.hiyuki.weaponRank}；仅自身，附加霜渐后刷新6秒` });
+      upsertEffect({ id: 'hiyuki-weapon-def', label: `灼霜·解放无视防御${percentLabel(hiyukiWeapon.defIgnore)}%`, sourceActorId: 'hiyuki', kind: 'buff', startFrame: frame, endFrame: frame + 360,
+        targetActors: ['hiyuki'], damageClasses: ['direct'], tags: ['liberation'], modifier: { defIgnore: hiyukiWeapon.defIgnore }, source: `绯雪｜灼霜 R${build.actors.hiyuki.weaponRank}；仅自身解放伤害` });
+      upsertEffect({ id: 'hiyuki-weapon-frost', label: `灼霜·敌方霜渐承伤+${percentLabel(hiyukiWeapon.frostAmplify)}%`, sourceActorId: 'hiyuki', kind: 'debuff', startFrame: frame, endFrame: frame + 360,
+        targetActors: 'team', requiredActiveActorId: 'hiyuki', damageClasses: ['frostbite'], modifier: { frostAmplify: hiyukiWeapon.frostAmplify }, source: `绯雪｜灼霜 R${build.actors.hiyuki.weaponRank}；仅绯雪前台范围内` });
     }
     if (actorId === 'lucilla') {
-      upsertEffect({ id: 'lucilla-weapon', label: '存帧·全队攻击24%', sourceActorId: 'lucilla', kind: 'buff', startFrame: frame, endFrame: frame + 1800,
-        targetActors: 'team', modifier: { attackPct: 0.24 }, source: '洛瑟菈｜存帧 R1；附加霜渐后刷新30秒' });
-      upsertEffect({ id: 'lucilla-self', label: '存帧·自身冷凝伤害+30%', sourceActorId: 'lucilla', kind: 'buff', startFrame: frame, endFrame: frame + 720,
-        targetActors: ['lucilla'], modifier: { damageBonus: 0.3 }, source: '洛瑟菈｜存帧 R1；仅自身，附加霜渐后刷新12秒' });
+      upsertEffect({ id: 'lucilla-weapon', label: `存帧·全队攻击${percentLabel(lucillaWeapon.teamAttackPct)}%`, sourceActorId: 'lucilla', kind: 'buff', startFrame: frame, endFrame: frame + 1800,
+        targetActors: 'team', modifier: { attackPct: lucillaWeapon.teamAttackPct }, source: `洛瑟菈｜存帧 R${build.actors.lucilla.weaponRank}；附加霜渐后刷新30秒` });
+      upsertEffect({ id: 'lucilla-self', label: `存帧·自身冷凝伤害+${percentLabel(lucillaWeapon.selfDamageBonus)}%`, sourceActorId: 'lucilla', kind: 'buff', startFrame: frame, endFrame: frame + 720,
+        targetActors: ['lucilla'], modifier: { damageBonus: lucillaWeapon.selfDamageBonus }, source: `洛瑟菈｜存帧 R${build.actors.lucilla.weaponRank}；仅自身，附加霜渐后刷新12秒` });
     }
   }
 
@@ -993,9 +1156,13 @@ function runOnce(
     hits.push(makeFrostAudit({ actorId: creditActorId, actionId, actionName, hitId, hitLabel: frostHitLabel, frame,
       statusMv: FROST_MV[cap], effects: frostEffects, build, cap, before, after: frostStacks, snowRustStacks: snowRustContributors.size,
       auditCategory, sourceGroup, parentHitId }));
-    if (inherent && actorId === 'hiyuki' && snowRustContributors.size >= 2 && activeActorAt(frame) === 'hiyuki') {
-      hits.push(makeFrostAudit({ actorId, actionId, actionName, hitId: `${hitId}:inherent`, hitLabel: '霜冻·雪锈额外102%', frame,
-        statusMv: 1.02, effects: frostEffects, build, cap, before: frostStacks, after: frostStacks, snowRustStacks: snowRustContributors.size,
+    if (!inherent) refreshChainFrostCrit(creditActorId, frame, actionId);
+    if (creditActorId === 'hiyuki') refreshChainMist(frame, actionId);
+    if (inherent && snowRustContributors.size >= 2 && activeActorAt(frame) === 'hiyuki'
+      && (actorId === 'hiyuki' || build.actors.hiyuki.chain >= 6)) {
+      const extraMv = 1.02 + (build.actors.hiyuki.chain >= 3 ? 4.88 : 0);
+      hits.push(makeFrostAudit({ actorId: 'hiyuki', actionId, actionName, hitId: `${hitId}:inherent`, hitLabel: `霜冻·雪锈额外${percentLabel(extraMv)}%`, frame,
+        statusMv: extraMv, effects: frostEffects, build, cap, before: frostStacks, after: frostStacks, snowRustStacks: snowRustContributors.size,
         sourceGroup: '雪锈·额外霜冻' }));
     }
   }
@@ -1015,6 +1182,12 @@ function runOnce(
 
   for (const event of events) {
     if (!filmInitialized && event.frame >= lucillaModeStart) { lucillaFilm = 4; filmInitialized = true; }
+    if (!lucillaMemoriesInitialized && build.actors.lucilla.chain >= 6 && event.frame >= lucillaModeStart) {
+      lucillaMemories = 3;
+      lucillaMemoriesInitialized = true;
+      const memoryActionId = 'scheduled' in event ? event.scheduled.id : event.outro.id;
+      recordTrigger(memoryActionId, event.frame, 'lucilla', 'status', '洛瑟菈6链·获得3层【铭记】', '共鸣解放消耗3张照片，每层使断舍离伤害倍率+200%');
+    }
     if (event.kind === 'entry') {
       recordTrigger(event.scheduled.id, event.frame, event.action.actorId, 'entry', `${ACTORS[event.action.actorId].name}登场`, '处理润物消耗与落雪转场后再结算本段命中');
       if (runwuRecipients.delete(event.action.actorId)) {
@@ -1064,7 +1237,8 @@ function runOnce(
       addFrostApplication('suisui', event.outro.id, '延奏·翾舞', `${event.outro.id}:dance-${event.index + 1}`, `后台翾舞 ${event.index + 1}`, event.frame, cap,
         false, 'additional', '穗穗·后台翾舞');
       causeSuisuiHeal(event.frame, event.outro.id, `翾舞${event.index + 1}·治疗前台角色`);
-      refreshShadow(event.frame, event.outro.id, `穗穗｜翾舞${event.index + 1}刷新重明照影`);
+      const shadowDuration = build.actors.suisui.chain >= 1 && event.index === 2 ? 720 : 360;
+      refreshShadow(event.frame, event.outro.id, `穗穗｜翾舞${event.index + 1}刷新重明照影${shadowDuration === 720 ? '；1链第三次持续时间+100%' : ''}`, shadowDuration);
       continue;
     }
     const { scheduled, action, hit, frame } = event;
@@ -1078,7 +1252,19 @@ function runOnce(
         source: action.source ?? '' }));
       continue;
     }
-    const directEffects = activeEffectsAt(effects, action.actorId, activeActorAt(frame), frame, 'direct', hit.tag);
+    if (hit.frostApplications) refreshChainFrostCrit(action.actorId, frame, scheduled.id);
+    const lucillaForget = ['lucilla_enhanced_a3', 'lucilla_memory_ba'].includes(action.key) && /^forget-?\d/.test(hit.id);
+    if (build.actors.lucilla.chain >= 4 && lucillaForget) {
+      lucillaAttackStacks = Math.min(3, lucillaAttackStacks + 1);
+      upsertEffect({ id: 'lucilla-chain4', label: `洛瑟菈4链·攻击+${lucillaAttackStacks * 10}%`, sourceActorId: 'lucilla', kind: 'buff',
+        startFrame: frame, endFrame: frame + 360, targetActors: ['lucilla'], damageClasses: ['direct'],
+        modifier: { attackPct: lucillaAttackStacks * 0.1 }, source: `洛瑟菈｜4链·永恒的怀抱；遗忘命中，当前${lucillaAttackStacks}层` });
+      recordTrigger(scheduled.id, frame, 'lucilla', 'status', `洛瑟菈4链·攻击提升至${lucillaAttackStacks * 10}%`, `持续至 ${frame + 360}F`);
+    }
+    const directEffects = [
+      ...activeEffectsAt(effects, action.actorId, activeActorAt(frame), frame, 'direct', hit.tag),
+      ...chainHitEffects(action.key, hit.id, action.actorId, frame),
+    ];
     const directHitId = `${scheduled.id}:${hit.id}`;
     hits.push(makeDirectAudit({ actorId: action.actorId, actionId: scheduled.id, actionName: action.label,
       hitId: directHitId, hitLabel: hit.label, frame, mv: hit.mv, tag: hit.tag,
@@ -1087,8 +1273,18 @@ function runOnce(
       defIgnore: hit.defIgnore, scaleStat: hit.scaleStat,
       auditCategory: event.additional ? 'additional' : 'direct',
       sourceGroup: event.additional ? `${ACTORS[action.actorId].name}·自动追加` : '动作原生伤害' }));
+    if (build.actors.hiyuki.chain >= 1 && action.key === 'hiyuki_liberation_1') {
+      hiyukiChain1A1Ready = true;
+      hiyukiChain1A2Ready = true;
+      recordTrigger(scheduled.id, frame, 'hiyuki', 'status', '绯雪1链·预求身1/2段强化', '下一次预求身第1段与第2段命中各附加1次霜渐效应');
+    }
     if (action.actorId === 'lucilla' && action.key === 'lucilla_enhanced_a3' && hit.id.startsWith('forget-')) {
       lucillaFilm = Math.min(10, lucillaFilm + 2);
+    }
+    if (build.actors.lucilla.chain >= 6
+      && ((action.key === 'lucilla_enhanced_a4' && hit.id === 'final') || (action.key === 'lucilla_memory_ba' && hit.id === 'finish-final'))) {
+      lucillaMemories = 0;
+      recordTrigger(scheduled.id, frame, 'lucilla', 'consume', '洛瑟菈6链·清除【铭记】', '断舍离终击后清除全部铭记层数');
     }
     if (action.actorId === 'hiyuki' && hit.tag === 'liberation') {
       const snow = effects.find((effect) => effect.id === 'hiyuki-snow');
@@ -1111,6 +1307,16 @@ function runOnce(
         tryTriggerLucillaFilm(action.actorId, scheduled.id, action.label, hit.id, frame, frostCap);
       }
     }
+    const chain1Enhanced = build.actors.hiyuki.chain >= 1
+      && ((action.key === 'hiyuki_prequest_a1' && hiyukiChain1A1Ready)
+        || (action.key === 'hiyuki_prequest_a2' && hiyukiChain1A2Ready));
+    if (chain1Enhanced) {
+      if (action.key === 'hiyuki_prequest_a1') hiyukiChain1A1Ready = false;
+      else hiyukiChain1A2Ready = false;
+      addFrostApplication('hiyuki', scheduled.id, action.label, `${scheduled.id}:${hit.id}:chain1-frost`, '绯雪1链·强化霜渐', frame, frostCap,
+        true, 'effect', '绯雪1链·预求身强化', directHitId);
+      tryTriggerLucillaFilm('hiyuki', scheduled.id, action.label, `${hit.id}:chain1`, frame, frostCap);
+    }
     if (hit.consumesFrostStacks) {
       const beforeConsume = frostStacks;
       const consumed = Math.min(frostStacks, hit.consumesFrostStacks);
@@ -1123,11 +1329,11 @@ function runOnce(
       }
     }
   }
-  const weaponEffects = effects.filter((effect) => effect.label === '栖霞饮露·全队攻击20%');
+  const weaponEffects = effects.filter((effect) => effect.id === 'suisui-weapon' || /^suisui-weapon-\d+$/.test(effect.id));
   for (const effect of weaponEffects) {
     if (effect.endFrame <= rotation.cycleFrames) {
       const actionId = weaponWindowActionIds.get(effect.id) ?? outro?.id;
-      if (actionId) recordTrigger(actionId, effect.endFrame, 'suisui', 'status', '栖霞饮露·全队攻击20%结束', `交集窗口于 ${effect.endFrame}F 结束`);
+      if (actionId) recordTrigger(actionId, effect.endFrame, 'suisui', 'status', `${effect.label}结束`, `交集窗口于 ${effect.endFrame}F 结束`);
     }
   }
   return {
@@ -1140,6 +1346,11 @@ function runOnce(
     resourceAudit,
     snowRustContributors: [...snowRustContributors],
     weaponConcertoCooldownFrames: resourceAudit.weaponConcertoCooldownFrames,
+    suisuiChain3CooldownFrames: resourceAudit.suisuiChain3CooldownFrames,
+    suisuiChain3Token: resourceAudit.suisuiChain3Token,
+    hiyukiChain2SkillBonuses: resourceAudit.hiyukiChain2SkillBonuses,
+    hiyukiChain1A1Ready,
+    hiyukiChain1A2Ready,
     runwuCooldownFrames: Math.max(0, runwuReadyAt - rotation.cycleFrames),
     runwuRecipients: [...runwuRecipients],
     snowCritEffect: (() => {
@@ -1162,10 +1373,12 @@ function runOnce(
 
 export function simulate(build: BuildConfig, rotation: RotationPreset): SimulationResult {
   // cycleFrames属于派生数据：用户手动改帧、拖动或导入旧轴后，都以当前动作位置重算。
+  const startupActions = hiyukiChainAdjustedStartupActions(rotation.startupActions, build);
   rotation = {
     ...rotation,
     cycleFrames: rotationCycleFrames(rotation.actions),
-    startupCycleFrames: rotationCycleFrames(rotation.startupActions),
+    startupActions,
+    startupCycleFrames: rotationCycleFrames(startupActions),
   };
   const startupRotation = {
     ...rotation,
@@ -1181,6 +1394,9 @@ export function simulate(build: BuildConfig, rotation: RotationPreset): Simulati
     startup.snowCritEffect, startup.snowExtensionCount, startup.lastSnowExtension,
     startup.snowTokens, startup.snowReadyFrames, startup.pendingSnowTransferActorId,
     startup.frostStacks, startup.resourceAudit.pendingResourceEvents,
+    startup.suisuiChain3CooldownFrames, startup.suisuiChain3Token,
+    startup.hiyukiChain1A1Ready, startup.hiyukiChain1A2Ready,
+    startup.hiyukiChain2SkillBonuses,
   );
   const stateKey = (value: typeof stable) => JSON.stringify({
     resource: Object.fromEntries((Object.keys(ACTORS) as ActorId[]).map((actorId) => [actorId,
@@ -1188,6 +1404,11 @@ export function simulate(build: BuildConfig, rotation: RotationPreset): Simulati
     intro: value.resourceAudit.introToken,
     rust: value.snowRustContributors.slice().sort(),
     weaponCd: value.weaponConcertoCooldownFrames,
+    suisuiChain3Cd: value.suisuiChain3CooldownFrames,
+    suisuiChain3Token: value.suisuiChain3Token,
+    hiyukiChain1A1Ready: value.hiyukiChain1A1Ready,
+    hiyukiChain1A2Ready: value.hiyukiChain1A2Ready,
+    hiyukiChain2SkillBonuses: value.hiyukiChain2SkillBonuses,
     runwuCd: value.runwuCooldownFrames,
     runwu: value.runwuRecipients.slice().sort(),
     snowCrit: value.snowCritEffect ? [value.snowCritEffect.startFrame, value.snowCritEffect.endFrame] : null,
@@ -1207,6 +1428,9 @@ export function simulate(build: BuildConfig, rotation: RotationPreset): Simulati
       stable.snowCritEffect, stable.snowExtensionCount, stable.lastSnowExtension,
       stable.snowTokens, stable.snowReadyFrames, stable.pendingSnowTransferActorId,
       stable.frostStacks, stable.resourceAudit.pendingResourceEvents,
+      stable.suisuiChain3CooldownFrames, stable.suisuiChain3Token,
+      stable.hiyukiChain1A1Ready, stable.hiyukiChain1A2Ready,
+      stable.hiyukiChain2SkillBonuses,
     );
     stable = next;
     if (stateKey(next) === previousKey) break;
@@ -1251,6 +1475,7 @@ export function simulate(build: BuildConfig, rotation: RotationPreset): Simulati
     dps: totalExpected / cycleSeconds, frostbiteShare: totalExpected ? frostbiteDamage / totalExpected : 0,
     buffCoverage: hiyukiTotal ? covered / hiyukiTotal : 0, hits, segments: stable.segments,
     triggerAudits: stable.triggerAudits, effects: stable.effects,
+    startupActions: rotation.startupActions,
     startupHits: startup.hits, startupSegments: startup.segments, startupTriggerAudits: startup.triggerAudits,
     startupEffects: startup.effects,
     contributions: actorTotals, panels: stable.panels, issues, valid: !issues.some((issue) => issue.level === 'error'),

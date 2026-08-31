@@ -3,6 +3,7 @@ import type {
   BuildConfig,
   MainStatId,
   SubstatId,
+  WeaponRank,
 } from '@/src/domain/types';
 
 export const ACTORS = {
@@ -64,6 +65,93 @@ export const ACTORS = {
     resources: { resonanceEnergy: 175, concerto: 100, forte1: 120, forte2: 600, forte3: 3, forte4: 0, forteNames: ['水云息', '芳菲信', '翾舞', '—'] },
   },
 } as const;
+
+export const RESONANCE_CHAINS: Record<ActorId, Array<{ name: string; description: string }>> = {
+  hiyuki: [
+    { name: '不见春', description: '预求身普攻、重击、空中攻击与闪避反击的伤害倍率提升120%；见心使下一次预求身第1、2段各额外附加1次霜渐。' },
+    { name: '于无声处冰冷燃烧', description: '普攻·居合的伤害倍率提升125%；首次启动按脱战4秒与预求身预热计算：锻雪+3、武霜+3，后续2次白玉切/落华各额外回复50寒意，并派生四居合启动轴。' },
+    { name: '我身无我亦无穷', description: '初始获得1层雪锈；寒簇与枯霜倍率提升160%；2层雪锈的额外霜冻异常倍率再提升488%。' },
+    { name: '有如苇草浮沉', description: '施放三种共鸣技能后，全队造成伤害提升20%，持续30秒；白玉切和落华回复18%生命上限，治疗只作机制说明。' },
+    { name: '千祈万愿尽求我身', description: '三种共鸣技能的伤害倍率提升80%。' },
+    { name: '纵使前路永夜无终', description: '见心与归刃暴击伤害提升500%；2层雪锈额外获得40%暴伤，队伍附加霜渐均可触发额外霜冻；3层时霜冻最终伤害再提升25%。' },
+  ],
+  lucilla: [
+    { name: '遥远的晌午', description: '施放追光后暴击提升20%，持续10秒；完美焦距与抗打断不改变伤害公式。' },
+    { name: '酣睡的月光', description: '霜渐模态下，追忆期间及退出后30秒，敌人受到的霜渐效应伤害加深80%。' },
+    { name: '时间自无声处消逝', description: '断舍离的伤害倍率提升100%。' },
+    { name: '过去悄然沉默', description: '每次施放遗忘使攻击提升10%，最多3层，持续6秒。' },
+    { name: '岁月如溪水', description: '遗忘的伤害倍率提升50%。' },
+    { name: '在如烟的时间里张望', description: '每消耗1张照片获得1层铭记；每层使断舍离伤害提升200%，最多3层。' },
+  ],
+  suisui: [
+    { name: '雨洗千山皆入画', description: '烟岚持有者附加或造成异常效应伤害也会刷新攻击提升；第3次翾舞的重明照影持续时间翻倍。' },
+    { name: '霞铺万顷欲流金', description: '山河水境内触发对应异常效果后，触发角色暴击伤害提升50%，持续30秒；离开领域时暂时失效。' },
+    { name: '半卷疏帘邀晚照', description: '濯雨时后可直出第4段；消耗点翠额外回复20协奏和350芳菲信，25秒一次，切人移除。' },
+    { name: '一桁秋山共我吟', description: '润物和春生治疗量提升50%；当前伤害计算器只在触发审计中标注。' },
+    { name: '愿乘东风千万里', description: '普攻·濯雨时和重击·濯雨时的伤害倍率提升100%。' },
+    { name: '不负江山锦绣心', description: '变奏·泠泠漱玉声和共鸣技能·醒春潮的暴击伤害提升500%。' },
+  ],
+};
+
+const WEAPON_REFINEMENT_TABLE = {
+  hiyuki: {
+    staticPct: [0.12, 0.15, 0.18, 0.21, 0.24],
+    selfAmplify: [0.28, 0.35, 0.42, 0.49, 0.56],
+    defIgnore: [0.1, 0.125, 0.15, 0.175, 0.2],
+    frostAmplify: [0.2, 0.25, 0.3, 0.35, 0.4],
+  },
+  lucilla: {
+    staticPct: [0.12, 0.15, 0.18, 0.21, 0.24],
+    selfDamageBonus: [0.3, 0.375, 0.45, 0.525, 0.6],
+    teamAttackPct: [0.24, 0.3, 0.36, 0.42, 0.48],
+  },
+  suisui: {
+    staticPct: [0.12, 0.15, 0.18, 0.21, 0.24],
+    concerto: [8, 10, 12, 14, 16],
+    teamAttackPct: [0.2, 0.25, 0.3, 0.35, 0.4],
+  },
+} as const;
+
+export interface WeaponRefinementValues {
+  staticPct: number;
+  selfAmplify: number;
+  defIgnore: number;
+  frostAmplify: number;
+  selfDamageBonus: number;
+  teamAttackPct: number;
+  concerto: number;
+}
+
+export function weaponRefinementValues(actorId: ActorId, rank: WeaponRank): WeaponRefinementValues {
+  const index = rank - 1;
+  if (actorId === 'hiyuki') return {
+    staticPct: WEAPON_REFINEMENT_TABLE.hiyuki.staticPct[index],
+    selfAmplify: WEAPON_REFINEMENT_TABLE.hiyuki.selfAmplify[index],
+    defIgnore: WEAPON_REFINEMENT_TABLE.hiyuki.defIgnore[index],
+    frostAmplify: WEAPON_REFINEMENT_TABLE.hiyuki.frostAmplify[index],
+    selfDamageBonus: 0, teamAttackPct: 0, concerto: 0,
+  };
+  if (actorId === 'lucilla') return {
+    staticPct: WEAPON_REFINEMENT_TABLE.lucilla.staticPct[index],
+    selfDamageBonus: WEAPON_REFINEMENT_TABLE.lucilla.selfDamageBonus[index],
+    teamAttackPct: WEAPON_REFINEMENT_TABLE.lucilla.teamAttackPct[index],
+    selfAmplify: 0, defIgnore: 0, frostAmplify: 0, concerto: 0,
+  };
+  return {
+    staticPct: WEAPON_REFINEMENT_TABLE.suisui.staticPct[index],
+    concerto: WEAPON_REFINEMENT_TABLE.suisui.concerto[index],
+    teamAttackPct: WEAPON_REFINEMENT_TABLE.suisui.teamAttackPct[index],
+    selfAmplify: 0, defIgnore: 0, frostAmplify: 0, selfDamageBonus: 0,
+  };
+}
+
+export function weaponRefinementDescription(actorId: ActorId, rank: WeaponRank) {
+  const values = weaponRefinementValues(actorId, rank);
+  const percent = (value: number) => Number((value * 100).toFixed(2));
+  if (actorId === 'hiyuki') return `攻击+${percent(values.staticPct)}%；附加霜渐后冷凝加深+${percent(values.selfAmplify)}%、解放无视防御${percent(values.defIgnore)}%、前台霜渐承伤+${percent(values.frostAmplify)}%。`;
+  if (actorId === 'lucilla') return `攻击+${percent(values.staticPct)}%；附加霜渐后自身冷凝+${percent(values.selfDamageBonus)}%、全队攻击+${percent(values.teamAttackPct)}%。`;
+  return `生命+${percent(values.staticPct)}%；施放解放回复${values.concerto}协奏；同时持有染雪色与生漪时全队攻击+${percent(values.teamAttackPct)}%。`;
+}
 
 export const MAIN_STAT_VALUES: Record<1 | 3 | 4, Partial<Record<MainStatId, number>>> = {
   4: { critRate: 0.22, critDamage: 0.44, healingBonus: 0.26, attackPct: 0.33, hpPct: 0.33 },

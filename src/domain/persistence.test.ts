@@ -138,4 +138,25 @@ describe('浏览器存档迁移', () => {
     expect(saved.rotations[0].name).toBe('轮切轴');
     expect(saved.selectedRotationId).toBe('stable-3-iai');
   });
+
+  it('保存并校正三人的共鸣链与武器精炼范围', () => {
+    const build = structuredClone(DEFAULT_BUILD) as unknown as Record<string, unknown>;
+    const actors = build.actors as Record<string, Record<string, unknown>>;
+    actors.hiyuki.chain = 6;
+    actors.hiyuki.weaponRank = 5;
+    actors.lucilla.chain = 99;
+    actors.lucilla.weaponRank = 0;
+    actors.suisui.chain = -2;
+    actors.suisui.weaponRank = 2.7;
+    const saved = normalizeSavedState({
+      schemaVersion: SAVE_SCHEMA_VERSION,
+      build,
+      rotations: ROTATIONS,
+      selectedRotationId: 'stable-3-iai',
+      selectedPhase: 'stable',
+    })!;
+    expect(saved.build.actors.hiyuki).toMatchObject({ chain: 6, weaponRank: 5 });
+    expect(saved.build.actors.lucilla).toMatchObject({ chain: 6, weaponRank: 1 });
+    expect(saved.build.actors.suisui).toMatchObject({ chain: 0, weaponRank: 3 });
+  });
 });

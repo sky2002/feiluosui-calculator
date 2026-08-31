@@ -1,6 +1,6 @@
 import { ACTIONS, ROTATIONS } from '@/src/data/rotations';
 import { DEFAULT_BUILD } from '@/src/data/team';
-import type { BuildConfig, RotationId, RotationPreset, ScheduledAction } from './types';
+import type { ActorId, BuildConfig, ResonanceChain, RotationId, RotationPreset, ScheduledAction, WeaponRank } from './types';
 
 export const SAVE_SCHEMA_VERSION = 7 as const;
 export type RotationPhase = 'startup' | 'stable';
@@ -70,10 +70,24 @@ function sanitizeBuild(value: unknown) {
   if (!isRecord(value) || value.schemaVersion !== 1 || !isRecord(value.actors)) return copy(DEFAULT_BUILD);
   if (!value.actors.hiyuki || !value.actors.lucilla || !value.actors.suisui) return copy(DEFAULT_BUILD);
   const incoming = copy(value) as unknown as BuildConfig;
+  const clampInteger = (candidate: unknown, minimum: number, maximum: number, fallback: number) =>
+    typeof candidate === 'number' && Number.isFinite(candidate)
+      ? Math.max(minimum, Math.min(maximum, Math.round(candidate)))
+      : fallback;
+  const actors = Object.fromEntries((['hiyuki', 'lucilla', 'suisui'] as ActorId[]).map((actorId) => {
+    const rawActor = isRecord(value.actors) && isRecord(value.actors[actorId]) ? value.actors[actorId] : {};
+    return [actorId, {
+      ...copy(DEFAULT_BUILD.actors[actorId]),
+      ...copy(incoming.actors[actorId]),
+      chain: clampInteger(rawActor.chain, 0, 6, 0) as ResonanceChain,
+      weaponRank: clampInteger(rawActor.weaponRank, 1, 5, 1) as WeaponRank,
+    }];
+  })) as BuildConfig['actors'];
   // 旧存档的 target 只有等级/防御/抗性。补入4C与Weakness默认值，避免谐破计算得到 NaN。
   return {
     ...copy(DEFAULT_BUILD),
     ...incoming,
+    actors,
     target: { ...copy(DEFAULT_BUILD.target), ...(isRecord(value.target) ? copy(value.target) : {}) },
     timing: { ...copy(DEFAULT_BUILD.timing), ...(isRecord(value.timing) ? copy(value.timing) : {}) },
   } as BuildConfig;

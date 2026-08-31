@@ -681,6 +681,30 @@ describe('预设轴', () => {
     expect([heavy, liberation, outro].every((action) => action.valid)).toBe(true);
   });
 
+  it('绯雪2链把非战斗资源带入首次启动轴，并资源合法地派生第4次居合', () => {
+    const build = structuredClone(DEFAULT_BUILD);
+    build.actors.hiyuki.chain = 2;
+    const result = simulate(build, ROTATIONS[0]);
+
+    expect(result.startupResourceStartState.hiyuki).toMatchObject({ forte2: 3, forte4: 3 });
+    expect(result.startupActions.filter((action) => action.actionKey === 'hiyuki_iai')).toHaveLength(4);
+    expect(result.actionAudits.filter((action) => action.actionKey === 'hiyuki_iai')).toHaveLength(3);
+
+    const startupSkills = result.startupActionAudits
+      .filter((action) => action.actionKey === 'hiyuki_skill_ground' || action.actionKey === 'hiyuki_skill_air');
+    expect(startupSkills).toHaveLength(2);
+    expect(startupSkills.every((action) => action.changes.some((change) => change.label === '绯雪2链·非战斗强化额外回复50点寒意'))).toBe(true);
+    expect(result.actionAudits.flatMap((action) => action.changes)
+      .some((change) => change.label === '绯雪2链·非战斗强化额外回复50点寒意')).toBe(false);
+
+    const startupIais = result.startupActionAudits.filter((action) => action.actionKey === 'hiyuki_iai');
+    expect(startupIais).toHaveLength(4);
+    expect(startupIais.map((action) => action.before.forte2)).toEqual([4, 3, 2, 1]);
+    expect(startupIais.every((action) => action.valid && action.before.forte1 >= 100)).toBe(true);
+    expect(result.startupInvalidActionIds).toEqual([]);
+    expect(result.startupTriggerAudits.some((trigger) => trigger.label === '绯雪2链·非战斗资源回复')).toBe(true);
+  });
+
   it('截图标准副词条口径下锁定单轮与角色/效应拆分', () => {
     const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
     expect(result.totalExpected).toBeGreaterThan(2_000_000);
@@ -694,5 +718,95 @@ describe('预设轴', () => {
   it('穗穗解放只展开领域而不虚构直接伤害', () => {
     const result = simulate(DEFAULT_BUILD, ROTATIONS[0]);
     expect(result.hits.some((hit) => hit.actionId === 'su-q' && hit.damageClass === 'direct')).toBe(false);
+  });
+
+  it('武器精炼R5同时更新静态面板、动态效果和解放协奏回复', () => {
+    const build = structuredClone(DEFAULT_BUILD);
+    build.actors.hiyuki.weaponRank = 5;
+    build.actors.lucilla.weaponRank = 5;
+    build.actors.suisui.weaponRank = 5;
+    expect(buildPanel(build, 'hiyuki').attackPct - buildPanel(DEFAULT_BUILD, 'hiyuki').attackPct).toBeCloseTo(0.12, 12);
+    expect(buildPanel(build, 'suisui').hpPct - buildPanel(DEFAULT_BUILD, 'suisui').hpPct).toBeCloseTo(0.12, 12);
+
+    const result = simulate(build, ROTATIONS[0]);
+    expect(result.effects.some((effect) => effect.label === '灼霜·冷凝加深56%' && effect.modifier.amplify === 0.56)).toBe(true);
+    expect(result.effects.some((effect) => effect.label === '灼霜·解放无视防御20%' && effect.modifier.defIgnore === 0.2)).toBe(true);
+    expect(result.effects.some((effect) => effect.label === '存帧·全队攻击48%' && effect.modifier.attackPct === 0.48)).toBe(true);
+    expect(result.effects.some((effect) => effect.label === '存帧·自身冷凝伤害+60%' && effect.modifier.damageBonus === 0.6)).toBe(true);
+    expect(result.effects.some((effect) => effect.label === '栖霞饮露·全队攻击40%' && effect.modifier.attackPct === 0.4)).toBe(true);
+    expect(result.actionAudits.find((audit) => audit.actionKey === 'suisui_liberation')?.changes)
+      .toContainEqual(expect.objectContaining({ label: '栖霞饮露R5·回复16点协奏（20秒ICD）', concerto: 16 }));
+  });
+
+  it('绯雪6链包含前置链倍率、初始雪锈、额外霜冻与归刃暴伤', () => {
+    const build = structuredClone(DEFAULT_BUILD);
+    build.actors.hiyuki.chain = 6;
+    const result = simulate(build, ROTATIONS[0]);
+    const prequest = result.hits.find((hit) => hit.actionName === '普攻·预求身第1段' && hit.damageClass === 'direct')!;
+    const iai = result.hits.find((hit) => hit.actionName === '普攻·居合' && hit.hitLabel === '居合·初斩')!;
+    const cold = result.hits.find((hit) => hit.actionName === '重击·寒簇·常世身' && hit.damageClass === 'direct')!;
+    const skill = result.hits.find((hit) => hit.actionName === '霜罚·白玉切' && hit.damageClass === 'direct')!;
+    const liberation = result.hits.find((hit) => hit.actionName === '预求我身·归刃' && hit.damageClass === 'direct')!;
+    expect(prequest.mv).toBeCloseTo(0.4927 * 2.2, 12);
+    expect(iai.mv).toBeCloseTo(2.8382 * 2.25, 12);
+    expect(cold.mv).toBeCloseTo(0.7931 * 2.6, 12);
+    expect(skill.mv).toBeCloseTo(0.6601 * 1.8, 12);
+    expect(liberation.buffDetails.find((effect) => effect.label.includes('暴击伤害+500%'))?.impacts)
+      .toContainEqual(expect.objectContaining({ stat: '暴击伤害', value: 5 }));
+    expect(result.effects.find((effect) => effect.id === 'hiyuki-rust-crit')?.modifier.critDamage).toBeCloseTo(0.8, 12);
+    expect(result.hits.some((hit) => hit.damageClass === 'frostbite' && hit.mv === 5.9 && hit.hitLabel === '霜冻·雪锈额外590%')).toBe(true);
+    expect(result.effects.find((effect) => effect.id === 'hiyuki-rust-frost')?.modifier.frostAmplify).toBeCloseTo(0.6, 12);
+    expect(result.effects.find((effect) => effect.id === 'hiyuki-chain6-frost-final')?.modifier.independent).toBeCloseTo(0.25, 12);
+    expect(result.hits.some((hit) => hit.hitLabel === '绯雪1链·强化霜渐')).toBe(true);
+  });
+
+  it('洛瑟菈6链逐次叠加攻击，并把遗忘与三层记忆计入倍率区', () => {
+    const build = structuredClone(DEFAULT_BUILD);
+    build.actors.lucilla.chain = 6;
+    const result = simulate(build, ROTATIONS[0]);
+    const forgets = result.hits.filter((hit) => hit.actionName === '溯念留形·长按普攻' && hit.hitLabel.startsWith('共鸣回路·遗忘'));
+    expect(forgets).toHaveLength(3);
+    expect(forgets.map((hit) => hit.mv)).toEqual(Array(3).fill(2.8548 * 1.5));
+    expect(forgets.map((hit) => hit.buffDetails.find((effect) => effect.id === 'lucilla-chain4')?.impacts.find((impact) => impact.stat === '攻击力%')?.value))
+      .toEqual([0.1, 0.2, 0.30000000000000004]);
+    const finisher = result.hits.find((hit) => hit.actionName === '断舍离' && hit.hitLabel === '断舍离·第1 hit')!;
+    expect(finisher.mv).toBeCloseTo(0.8481 * 8, 12);
+    expect(finisher.formulaParts.find((part) => part.zone === '技能倍率')?.breakdown?.at(1)?.items.some((item) => item.label.includes('洛瑟菈6链'))).toBe(true);
+    expect(result.triggerAudits.some((trigger) => trigger.label === '洛瑟菈6链·清除【铭记】')).toBe(true);
+  });
+
+  it('穗穗6链覆盖领域暴伤、濯雨时倍率和第三次翾舞延长', () => {
+    const build = structuredClone(DEFAULT_BUILD);
+    build.actors.suisui.chain = 6;
+    const result = simulate(build, ROTATIONS[0]);
+    const intro = result.hits.find((hit) => hit.actionId === ROTATIONS[0].actions[0].id && hit.damageClass === 'direct')!;
+    const rain = result.hits.find((hit) => hit.actionName === '普攻·濯雨时第1段' && hit.damageClass === 'direct')!;
+    expect(intro.buffDetails.some((effect) => effect.label === '穗穗6链·泠泠漱玉声/醒春潮暴击伤害+500%')).toBe(true);
+    expect(result.hits.some((hit) => hit.damageClass === 'direct'
+      && hit.buffDetails.some((effect) => effect.label === '穗穗2链·暴击伤害+50%'))).toBe(true);
+    expect(rain.mv).toBeCloseTo(ACTIONS.suisui_rain_a1.hits[0].mv * 2, 12);
+    expect(result.effects.find((effect) => effect.id === 'suisui-shadow')?.source).toContain('1链第三次持续时间+100%');
+  });
+
+  it('穗穗3链点翠回复20协奏与350芳菲信，切人后移除', () => {
+    const build = structuredClone(DEFAULT_BUILD);
+    build.actors.suisui.chain = 3;
+    const initial = {
+      hiyuki: emptyResources('hiyuki'),
+      lucilla: emptyResources('lucilla'),
+      suisui: { ...emptyResources('suisui'), concerto: 0, forte2: 0 },
+    };
+    const direct = auditActionResources([
+      { id: 'skill', actionKey: 'suisui_rain_skill', startFrame: 0 },
+      { id: 'a4', actionKey: 'suisui_rain_ba4', startFrame: 100 },
+    ], undefined, initial, false, 0, 300, [], build);
+    expect(direct.audits[1].changes).toContainEqual(expect.objectContaining({ label: '穗穗3链·消耗【点翠】', concerto: 20, forte2: 350 }));
+
+    const switched = auditActionResources([
+      { id: 'skill', actionKey: 'suisui_rain_skill', startFrame: 0 },
+      { id: 'switch', actionKey: 'hiyuki_normal_a1', startFrame: 60 },
+      { id: 'a4', actionKey: 'suisui_rain_ba4', startFrame: 100 },
+    ], undefined, initial, false, 0, 300, [], build);
+    expect(switched.audits[2].changes.some((change) => change.label === '穗穗3链·消耗【点翠】')).toBe(false);
   });
 });

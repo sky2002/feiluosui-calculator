@@ -1,5 +1,5 @@
 import { ACTIONS } from '@/src/data/rotations';
-import { ACTORS } from '@/src/data/team';
+import { ACTORS, weaponRefinementValues } from '@/src/data/team';
 import type {
   ActionResourceAudit,
   ActorId,
@@ -148,6 +148,67 @@ export function reflowScheduledActions(actions: ScheduledAction[], timing: Build
     previous = scheduled;
   }
   return next;
+}
+
+const HIYUKI_CHAIN2_STARTUP_IAI_ID = 'hiyuki-chain2-startup-iai';
+
+/**
+ * 绯雪2链的战前强化只属于首次启动轴：3点额外武霜允许多打一发居合，
+ * 两次技能的额外寒意必须拆开使用，避免先双E时被300点上限吞掉。
+ * 派生动作使用固定ID；即使界面把派生轴保存回来，也会先还原再重新派生，
+ * 因此切回0/1链不会残留第4发居合或2链专用顺序。
+ */
+export function hiyukiChainAdjustedStartupActions(actions: ScheduledAction[], build: BuildConfig) {
+  const hadDerivedIai = actions.some((item) => item.id === HIYUKI_CHAIN2_STARTUP_IAI_ID);
+  if (build.actors.hiyuki.chain >= 2 && hadDerivedIai) return actions;
+  const base = actions.filter((item) => item.id !== HIYUKI_CHAIN2_STARTUP_IAI_ID).map((item) => ({ ...item }));
+
+  if (hadDerivedIai) {
+    const groundIndex = base.findIndex((item) => item.actionKey === 'hiyuki_skill_ground');
+    const airIndex = base.findIndex((item, index) => index > groundIndex && item.actionKey === 'hiyuki_skill_air');
+    const derivedOrderIaiIndex = base.findIndex((item, index) => index > groundIndex && index < airIndex && item.actionKey === 'hiyuki_iai');
+    if (derivedOrderIaiIndex >= 0 && airIndex >= 0) {
+      const [iai] = base.splice(derivedOrderIaiIndex, 1);
+      const restoredAirIndex = base.findIndex((item) => item.actionKey === 'hiyuki_skill_air');
+      base.splice(restoredAirIndex + 1, 0, iai);
+    }
+  }
+
+  if (build.actors.hiyuki.chain < 2) {
+    return hadDerivedIai ? reflowScheduledActions(base, build.timing) : actions;
+  }
+
+  const harmonyIndex = base.findIndex((item) => item.actionKey === 'hiyuki_harmony_destruction');
+  const heavyIndex = base.findIndex((item, index) => index > harmonyIndex && item.actionKey === 'hiyuki_heavy_frost');
+  if (harmonyIndex < 0 || heavyIndex < 0) return hadDerivedIai ? reflowScheduledActions(base, build.timing) : actions;
+
+  const burstIais = base
+    .map((item, index) => ({ item, index }))
+    .filter(({ item, index }) => index > harmonyIndex && index < heavyIndex && item.actionKey === 'hiyuki_iai');
+  // 自定义轴已经安排4发或不是默认3居合结构时，不擅自再插入。
+  if (burstIais.length !== 3) return hadDerivedIai ? reflowScheduledActions(base, build.timing) : actions;
+
+  const groundIndex = base.findIndex((item, index) => index > harmonyIndex && index < heavyIndex && item.actionKey === 'hiyuki_skill_ground');
+  const airIndex = base.findIndex((item, index) => index > groundIndex && index < heavyIndex && item.actionKey === 'hiyuki_skill_air');
+  const firstIaiAfterAir = base.findIndex((item, index) => index > airIndex && index < heavyIndex && item.actionKey === 'hiyuki_iai');
+  if (groundIndex < 0 || airIndex < 0 || firstIaiAfterAir < 0) return actions;
+
+  const [firstIai] = base.splice(firstIaiAfterAir, 1);
+  const movedAirIndex = base.findIndex((item, index) => index > groundIndex && item.actionKey === 'hiyuki_skill_air');
+  base.splice(movedAirIndex, 0, firstIai);
+
+  const prequestA1Indices = base
+    .map((item, index) => ({ item, index }))
+    .filter(({ item, index }) => index > harmonyIndex && index < heavyIndex && item.actionKey === 'hiyuki_prequest_a1')
+    .map(({ index }) => index);
+  const secondA1Index = prequestA1Indices[1];
+  if (secondA1Index == null) return actions;
+  base.splice(secondA1Index, 0, {
+    id: HIYUKI_CHAIN2_STARTUP_IAI_ID,
+    actionKey: 'hiyuki_iai',
+    startFrame: 0,
+  });
+  return reflowScheduledActions(base, build.timing);
 }
 
 export function swapTransitionAt(
@@ -344,12 +405,23 @@ export function auditActionResources(
   initialWeaponConcertoCooldownFrames = 0,
   cycleFrames = rotationEndFrame(actions),
   initialPendingResourceEvents: PendingResourceEvent[] = [],
+  build?: BuildConfig,
+  initialSuisuiChain3CooldownFrames = 0,
+  initialSuisuiChain3Token = false,
+  initialHiyukiChain2SkillBonuses = 0,
 ) {
   const state = Object.fromEntries(actorIds.map((id) => [id, cloneResource(initialState?.[id] ?? emptyResources(id))])) as Record<ActorId, ResourceVector>;
   const startState = cloneResourceState(state);
   const audits: ActionResourceAudit[] = [];
   let introToken = initialIntroToken;
   let weaponConcertoReadyAt = Math.max(0, initialWeaponConcertoCooldownFrames);
+  let suisuiChain3ReadyAt = Math.max(0, initialSuisuiChain3CooldownFrames);
+  let suisuiChain3Token = initialSuisuiChain3Token;
+  let hiyukiChain2SkillBonuses = Math.max(0, initialHiyukiChain2SkillBonuses);
+  let previousValidActorId: ActorId | null = null;
+  const suisuiChain = build?.actors.suisui.chain ?? 0;
+  const suisuiWeaponRank = build?.actors.suisui.weaponRank ?? 1;
+  const suisuiWeapon = weaponRefinementValues('suisui', suisuiWeaponRank);
   const unlocked = new Set<string>();
   const pending: PendingResourceEvent[] = initialPendingResourceEvents
     .map((event) => ({ ...event, change: { ...event.change } }));
@@ -411,10 +483,24 @@ export function auditActionResources(
     const appliedChanges: ResourceChange[] = [];
     const projectedAfter = cloneResourceState(state);
     if (valid) {
+      if (previousValidActorId === 'suisui' && actorId !== 'suisui') suisuiChain3Token = false;
       if (requirements.requiresOutro) introToken = false;
       if (action.key === 'suisui_liberation' && scheduled.startFrame >= weaponConcertoReadyAt) {
-        changes.push({ frameOffset: 1, label: '栖霞饮露·回复8点协奏（20秒ICD）', concerto: 8 });
+        changes.push({ frameOffset: 1, label: `栖霞饮露R${suisuiWeaponRank}·回复${suisuiWeapon.concerto}点协奏（20秒ICD）`, concerto: suisuiWeapon.concerto });
         weaponConcertoReadyAt = scheduled.startFrame + 1200;
+      }
+      if (suisuiChain >= 3 && action.key === 'suisui_rain_skill') suisuiChain3Token = true;
+      if (suisuiChain >= 3 && action.key === 'suisui_rain_ba4' && suisuiChain3Token) {
+        if (scheduled.startFrame >= suisuiChain3ReadyAt) {
+          changes.push({ frameOffset: 38, label: '穗穗3链·消耗【点翠】', concerto: 20, forte2: 350 });
+          suisuiChain3ReadyAt = scheduled.startFrame + 1500;
+        }
+        suisuiChain3Token = false;
+      }
+      if (hiyukiChain2SkillBonuses > 0 && (action.key === 'hiyuki_skill_ground' || action.key === 'hiyuki_skill_air')) {
+        const frameOffset = action.resourceChanges?.find((item) => (item.forte1 ?? 0) > 0)?.frameOffset ?? 1;
+        changes.push({ frameOffset, label: '绯雪2链·非战斗强化额外回复50点寒意', forte1: 50 });
+        hiyukiChain2SkillBonuses -= 1;
       }
       appliedChanges.push(...changes.filter((item) => actionEventOccurs(scheduled, item.frameOffset)));
       for (const change of appliedChanges) {
@@ -428,6 +514,7 @@ export function auditActionResources(
       }
       if (action.category === 'outro') introToken = true;
       unlocked.add(action.key);
+      previousValidActorId = actorId;
     }
 
     const logicalAdvance = actionTimelineAdvance(scheduled.actionKey);
@@ -463,6 +550,9 @@ export function auditActionResources(
     introToken,
     pendingResourceEvents,
     weaponConcertoCooldownFrames: Math.max(0, weaponConcertoReadyAt - cycleFrames),
+    suisuiChain3CooldownFrames: Math.max(0, suisuiChain3ReadyAt - cycleFrames),
+    suisuiChain3Token,
+    hiyukiChain2SkillBonuses,
     invalidActionIds: audits.filter((item) => !item.valid).map((item) => item.actionId),
   };
 }
