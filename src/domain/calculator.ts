@@ -1,5 +1,5 @@
 import { ACTORS, FIXED_MAIN_STATS, MAIN_STAT_LABELS, MAIN_STAT_VALUES, SUBSTAT_OPTIONS, TARGET_DESTRUCTION_TIERS, weaponRefinementValues } from '@/src/data/team';
-import { ACTIONS } from '@/src/data/rotations';
+import { ACTIONS, hiyukiLiberationHitMv } from '@/src/data/rotations';
 import { actionEventOccurs, auditActionResources, emptyResources, hiyukiChainAdjustedStartupActions, rotationCycleFrames } from './timeline';
 import type {
   ActiveEffect,
@@ -1266,9 +1266,19 @@ function runOnce(
       ...chainHitEffects(action.key, hit.id, action.actorId, frame),
     ];
     const directHitId = `${scheduled.id}:${hit.id}`;
+    const hiyukiLiberationPoints = build.actors.hiyuki.hiyukiLiberationPoints ?? 1;
+    const configuredLiberationMv = action.key === 'hiyuki_liberation_2'
+      ? hiyukiLiberationHitMv(hit.id, hiyukiLiberationPoints)
+      : null;
+    const directHitLabel = action.key === 'hiyuki_liberation_2'
+      ? hit.label.replace('1锻雪', `${hiyukiLiberationPoints}锻雪`)
+      : hit.label;
+    const directSource = action.key === 'hiyuki_liberation_2'
+      ? `${action.source ?? ''}；本次选择消耗${hiyukiLiberationPoints}点锻雪，总倍率随每点+795.24%计算`
+      : action.source ?? '';
     hits.push(makeDirectAudit({ actorId: action.actorId, actionId: scheduled.id, actionName: action.label,
-      hitId: directHitId, hitLabel: hit.label, frame, mv: hit.mv, tag: hit.tag,
-      panel: panels[action.actorId], effects: directEffects, build, source: action.source ?? '', frostCap,
+      hitId: directHitId, hitLabel: directHitLabel, frame, mv: configuredLiberationMv ?? hit.mv, tag: hit.tag,
+      panel: panels[action.actorId], effects: directEffects, build, source: directSource, frostCap,
       stacksBefore: frostStacks, stacksAfter: frostStacks, snowRustStacks: snowRustContributors.size,
       defIgnore: hit.defIgnore, scaleStat: hit.scaleStat,
       auditCategory: event.additional ? 'additional' : 'direct',

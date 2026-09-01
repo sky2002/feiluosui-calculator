@@ -12,11 +12,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { ACTORS, DATA_PROVENANCE, DEFAULT_BUILD, MAIN_STAT_LABELS, MAIN_STAT_OPTIONS, RESONANCE_CHAINS, SUBSTAT_OPTIONS, TARGET_DESTRUCTION_TIERS, weaponRefinementDescription } from '@/src/data/team';
-import { ACTIONS, ROTATIONS, SKILL_LIBRARY } from '@/src/data/rotations';
+import { ACTIONS, ROTATIONS, SKILL_LIBRARY, hiyukiLiberationTotalMv } from '@/src/data/rotations';
 import { simulate } from '@/src/domain/calculator';
 import { makeSavedState, normalizeSavedState, type RotationPhase } from '@/src/domain/persistence';
 import { actionSwapOutAfter, actionTimelineAdvance, addSuisuiHiyukiQuickswapExample, insertAndReflow, moveAndReflow, reflowScheduledActions, rotationCycleFrames, setActionSwapOut, swapSavingFrames, swapTransitionAt } from '@/src/domain/timeline';
-import type { ActionResourceAudit, ActorId, BuildConfig, DamageAuditGroup, DamageSegmentAudit, HitAudit, MainStatId, ResonanceChain, ResourceVector, RotationId, RotationPreset, ScheduledAction, SubstatId, WeaponRank } from '@/src/domain/types';
+import type { ActionResourceAudit, ActorId, BuildConfig, DamageAuditGroup, DamageSegmentAudit, HitAudit, HiyukiLiberationPoints, MainStatId, ResonanceChain, ResourceVector, RotationId, RotationPreset, ScheduledAction, SubstatId, WeaponRank } from '@/src/domain/types';
 
 const ACTOR_ORDER: ActorId[] = ['suisui', 'lucilla', 'hiyuki'];
 const STORAGE_KEY = 'wuwa-hiyuki-rotation-lab-v9';
@@ -377,11 +377,13 @@ function ActorConfigDialog({ actorId, build, setBuild, onClose }: { actorId: Act
       <ScrollArea className="max-h-[68vh] pr-4">
         <div className="space-y-3">
           <div className="rounded-xl border border-cyan-200/12 bg-cyan-200/[0.025] p-4">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className={`grid gap-3 ${selectedActorId === 'hiyuki' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
               <label className="space-y-1.5 text-xs"><span className="text-muted-foreground">共鸣链</span><select className="native-control w-full" value={actorBuild.chain} onChange={(event) => updateActor({ chain: Number(event.target.value) as ResonanceChain })}>{[0, 1, 2, 3, 4, 5, 6].map((chain) => <option key={chain} value={chain}>{chain}链{chain ? ` · ${RESONANCE_CHAINS[selectedActorId][chain - 1].name}` : ' · 未解锁'}</option>)}</select></label>
               <label className="space-y-1.5 text-xs"><span className="text-muted-foreground">武器精炼</span><select className="native-control w-full" value={actorBuild.weaponRank} onChange={(event) => updateActor({ weaponRank: Number(event.target.value) as WeaponRank })}>{[1, 2, 3, 4, 5].map((rank) => <option key={rank} value={rank}>R{rank} · {actor.weapon.name}</option>)}</select></label>
+              {selectedActorId === 'hiyuki' && <label className="space-y-1.5 text-xs"><span className="text-muted-foreground">归刃结算锻雪</span><select className="native-control w-full" value={actorBuild.hiyukiLiberationPoints ?? 1} onChange={(event) => updateActor({ hiyukiLiberationPoints: Number(event.target.value) as HiyukiLiberationPoints })}>{([0, 1, 2, 3] as HiyukiLiberationPoints[]).map((points) => <option key={points} value={points}>{points}点 · 总倍率{(hiyukiLiberationTotalMv(points) * 100).toFixed(2)}%</option>)}</select></label>}
             </div>
             <p className="mt-3 rounded-lg border border-white/7 bg-black/15 p-3 text-xs leading-5 text-cyan-50">R{actorBuild.weaponRank}：{weaponRefinementDescription(selectedActorId, actorBuild.weaponRank)}</p>
+            {selectedActorId === 'hiyuki' && <p className="mt-2 rounded-lg border border-cyan-200/10 bg-cyan-200/[0.025] p-3 text-xs leading-5 text-cyan-50">归刃按{actorBuild.hiyukiLiberationPoints ?? 1}点锻雪结算：10级基础198.81%+795.24%，每点再增加795.24%，当前总倍率{(hiyukiLiberationTotalMv(actorBuild.hiyukiLiberationPoints ?? 1) * 100).toFixed(2)}%。0点也能施放；即使轴内锻雪少于所选档位，也会保留伤害数字而不跳过归刃，便于对照常见的0→0→3轮次。</p>}
             <div className="mt-3 space-y-2">
               {actorBuild.chain === 0 ? <p className="text-xs text-muted-foreground">当前未解锁共鸣链。</p> : RESONANCE_CHAINS[selectedActorId].slice(0, actorBuild.chain).map((chain, index) => <div key={chain.name} className="rounded-lg border border-white/7 bg-white/[0.02] p-2.5 text-xs"><p className="font-medium text-cyan-100">{index + 1}链 · {chain.name}</p><p className="mt-1 leading-5 text-muted-foreground">{chain.description}</p></div>)}
             </div>

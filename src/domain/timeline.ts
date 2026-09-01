@@ -465,7 +465,10 @@ export function auditActionResources(
     const teamBefore = cloneResourceState(state);
     const before = cloneResource(state[actorId]);
     const issues: string[] = [];
-    const requirements = action.requirements ?? {};
+    const hiyukiLiberationPoints = build?.actors.hiyuki.hiyukiLiberationPoints ?? 1;
+    const requirements = { ...action.requirements };
+    // 归刃0点也可正常施放；锻雪档位是伤害预览选择，不再作为整段伤害的硬门槛。
+    if (action.key === 'hiyuki_liberation_2') delete requirements.forte4;
 
     for (const key of ['resonanceEnergy', 'concerto', 'forte1', 'forte2', 'forte3', 'forte4'] as const) {
       const required = requirements[key];
@@ -479,7 +482,19 @@ export function auditActionResources(
     }
 
     const valid = issues.length === 0;
-    const changes = [...(action.resourceChanges ?? [])];
+    const changes = action.key === 'hiyuki_liberation_2'
+      ? (action.resourceChanges ?? []).map((change) => change.forte4
+        ? {
+          ...change,
+          label: hiyukiLiberationPoints === 0
+            ? '归刃按0点锻雪结算（不消耗锻雪）'
+            : before.forte4 + 1e-6 < hiyukiLiberationPoints
+              ? `归刃按${hiyukiLiberationPoints}点锻雪预览（轴内仅${before.forte4.toFixed(0)}点，资源不足不拦截伤害）`
+              : `归刃消耗${hiyukiLiberationPoints}点锻雪`,
+          forte4: hiyukiLiberationPoints === 0 ? 0 : -hiyukiLiberationPoints,
+        }
+        : { ...change })
+      : [...(action.resourceChanges ?? [])];
     const appliedChanges: ResourceChange[] = [];
     const projectedAfter = cloneResourceState(state);
     if (valid) {

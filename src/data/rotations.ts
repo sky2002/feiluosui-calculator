@@ -1,5 +1,17 @@
-import type { ActionDefinition, ActorId, EffectRule, RotationPreset, ScheduledAction } from '@/src/domain/types';
+import type { ActionDefinition, ActorId, EffectRule, HiyukiLiberationPoints, RotationPreset, ScheduledAction } from '@/src/domain/types';
 import { ADDITIONAL_ACTIONS } from '@/src/data/complete-actions';
+
+const HIYUKI_LIBERATION_BASE_MV = 1.9881 + 7.9524;
+const HIYUKI_LIBERATION_POINT_MV = 7.9524;
+
+export function hiyukiLiberationTotalMv(points: HiyukiLiberationPoints) {
+  return HIYUKI_LIBERATION_BASE_MV + HIYUKI_LIBERATION_POINT_MV * points;
+}
+
+export function hiyukiLiberationHitMv(hitId: string, points: HiyukiLiberationPoints) {
+  const ratio = hitId === 'lib2a' ? 0.2 : hitId === 'lib2b' ? 0.8 : 0;
+  return ratio ? Number((hiyukiLiberationTotalMv(points) * ratio).toFixed(4)) : null;
+}
 
 const hit = (
   id: string,
@@ -147,7 +159,7 @@ export const ACTIONS: Record<string, ActionDefinition> = {
     key: 'hiyuki_liberation_2', actorId: 'hiyuki', label: '预求我身·归刃', input: '再次R', category: 'liberation', durationFrames: 360, deriveFrame: 270, timeStopFrames: 269, visualMinFrames: 30, canSwapOut: true, cooldownFrames: 1500,
     hits: [hit('lib2a', '归刃·初斩（1锻雪）', 216, 3.5786, 'liberation'), hit('lib2b', '归刃·主斩（1锻雪）', 270, 14.3143, 'liberation')],
     requirements: { resonanceEnergy: 125, forte4: 1 }, resourceChanges: [{ frameOffset: 1, label: '归刃消耗1点锻雪', resonanceEnergy: -125, concerto: 20, forte1: -300, forte3: -3, forte4: -1 }],
-    resourceNotes: '按1点锻雪计算，退出预求身', source: 'SkillId 1005203：10级基础198.81%+795.24%，每点锻雪总倍率+795.24%',
+    resourceNotes: '按用户选择以0-3点锻雪结算伤害，退出预求身；资源不足仍保留该档位伤害预览', source: 'SkillId 1005203：10级基础198.81%+795.24%，每点锻雪总倍率+795.24%',
   },
   suisui_normal_a1: {
     key: 'suisui_normal_a1', actorId: 'suisui', label: '普攻·浣尘时第1段', input: 'A', category: 'normal',

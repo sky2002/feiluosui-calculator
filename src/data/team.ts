@@ -245,7 +245,7 @@ function communitySuisuiPieces() {
 export const DEFAULT_BUILD: BuildConfig = {
   schemaVersion: 1,
   actors: {
-    hiyuki: { actorId: 'hiyuki', level: 90, skillLevel: 10, chain: 0, weaponRank: 1, echoes: communityDpsPieces('hiyuki', 'resonance_liberation_damage_bonus') },
+    hiyuki: { actorId: 'hiyuki', level: 90, skillLevel: 10, chain: 0, weaponRank: 1, hiyukiLiberationPoints: 1, echoes: communityDpsPieces('hiyuki', 'resonance_liberation_damage_bonus') },
     lucilla: { actorId: 'lucilla', level: 90, skillLevel: 10, chain: 0, weaponRank: 1, echoes: communityDpsPieces('lucilla', 'normal_attack_damage_bonus') },
     suisui: { actorId: 'suisui', level: 90, skillLevel: 10, chain: 0, weaponRank: 1, echoes: communitySuisuiPieces() },
   },

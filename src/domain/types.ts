@@ -4,6 +4,7 @@ export type DamageClass = 'direct' | 'frostbite' | 'harmony';
 export type EffectKind = 'buff' | 'debuff';
 export type ResonanceChain = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 export type WeaponRank = 1 | 2 | 3 | 4 | 5;
+export type HiyukiLiberationPoints = 0 | 1 | 2 | 3;
 export type DamageTag =
   | 'normal'
   | 'heavy'
@@ -56,6 +57,8 @@ export interface ActorBuild {
   skillLevel: 10;
   chain: ResonanceChain;
   weaponRank: WeaponRank;
+  /** 预求我身·归刃本次选择消耗的锻雪点数；仅绯雪使用。 */
+  hiyukiLiberationPoints?: HiyukiLiberationPoints;
   echoes: EchoPieceConfig[];
 }
 

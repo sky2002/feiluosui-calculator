@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BUILD } from '@/src/data/team';
-import { ACTIONS, ROTATIONS, SKILL_LIBRARY } from '@/src/data/rotations';
+import { ACTIONS, ROTATIONS, SKILL_LIBRARY, hiyukiLiberationTotalMv } from '@/src/data/rotations';
 import { actionTimelineAdvance, auditActionResources, emptyResources, rotationCycleFrames } from './timeline';
 import {
   calculateDirectDamage,
@@ -215,6 +215,39 @@ describe('预设轴', () => {
     expect(ACTIONS.hiyuki_liberation_2.requirements?.forte4).toBe(1);
     expect(ACTIONS.hiyuki_liberation_2.hits.map((hit) => hit.mv)).toEqual([3.5786, 14.3143]);
     expect(ACTIONS.hiyuki_heavy_frost.resourceChanges?.at(-1)?.forte4).toBe(1);
+  });
+
+  it('归刃可选择按0至3点锻雪结算，并按每点795.24%同步倍率与资源', () => {
+    expect(([0, 1, 2, 3] as const).map((points) => hiyukiLiberationTotalMv(points))).toEqual([9.9405, 17.8929, 25.8453, 33.7977]);
+    for (const points of [0, 1, 2, 3] as const) {
+      const build = structuredClone(DEFAULT_BUILD);
+      build.actors.hiyuki.chain = 2;
+      build.actors.hiyuki.hiyukiLiberationPoints = points;
+      const result = simulate(build, ROTATIONS[0]);
+      const audit = result.startupActionAudits.find((action) => action.actionKey === 'hiyuki_liberation_2')!;
+      const hits = result.startupHits.filter((hit) => hit.actionName === '预求我身·归刃' && hit.damageClass === 'direct');
+      expect(audit.valid).toBe(true);
+      expect(audit.before.forte4).toBe(3);
+      expect(audit.changes).toContainEqual(expect.objectContaining({ forte4: points === 0 ? 0 : -points }));
+      expect(hits).toHaveLength(2);
+      expect(hits.reduce((sum, hit) => sum + hit.mv, 0)).toBeCloseTo(hiyukiLiberationTotalMv(points), 4);
+      expect(hits.every((hit) => hit.hitLabel.includes(`${points}锻雪`))).toBe(true);
+    }
+  });
+
+  it('所选归刃点数超过轴内锻雪时仍保留该档位伤害预览', () => {
+    const build = structuredClone(DEFAULT_BUILD);
+    build.actors.hiyuki.hiyukiLiberationPoints = 2;
+    const result = simulate(build, ROTATIONS[0]);
+    const audit = result.startupActionAudits.find((action) => action.actionKey === 'hiyuki_liberation_2')!;
+    const hits = result.startupHits.filter((hit) => hit.actionName === '预求我身·归刃' && hit.damageClass === 'direct');
+    expect(audit.valid).toBe(true);
+    expect(audit.before.forte4).toBe(1);
+    expect(audit.changes).toContainEqual(expect.objectContaining({
+      label: '归刃按2点锻雪预览（轴内仅1点，资源不足不拦截伤害）',
+      forte4: -2,
+    }));
+    expect(hits.reduce((sum, hit) => sum + hit.mv, 0)).toBeCloseTo(hiyukiLiberationTotalMv(2), 4);
   });
 
   it('洛瑟菈溯念留形第三段是8 hit，遗忘作为自动回路事件单列', () => {

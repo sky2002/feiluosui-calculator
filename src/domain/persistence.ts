@@ -1,6 +1,6 @@
 import { ACTIONS, ROTATIONS } from '@/src/data/rotations';
 import { DEFAULT_BUILD } from '@/src/data/team';
-import type { ActorId, BuildConfig, ResonanceChain, RotationId, RotationPreset, ScheduledAction, WeaponRank } from './types';
+import type { ActorId, BuildConfig, HiyukiLiberationPoints, ResonanceChain, RotationId, RotationPreset, ScheduledAction, WeaponRank } from './types';
 
 export const SAVE_SCHEMA_VERSION = 7 as const;
 export type RotationPhase = 'startup' | 'stable';
@@ -81,6 +81,9 @@ function sanitizeBuild(value: unknown) {
       ...copy(incoming.actors[actorId]),
       chain: clampInteger(rawActor.chain, 0, 6, 0) as ResonanceChain,
       weaponRank: clampInteger(rawActor.weaponRank, 1, 5, 1) as WeaponRank,
+      ...(actorId === 'hiyuki' ? {
+        hiyukiLiberationPoints: clampInteger(rawActor.hiyukiLiberationPoints, 0, 3, 1) as HiyukiLiberationPoints,
+      } : {}),
     }];
   })) as BuildConfig['actors'];
   // 旧存档的 target 只有等级/防御/抗性。补入4C与Weakness默认值，避免谐破计算得到 NaN。

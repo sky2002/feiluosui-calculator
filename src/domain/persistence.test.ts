@@ -144,6 +144,7 @@ describe('浏览器存档迁移', () => {
     const actors = build.actors as Record<string, Record<string, unknown>>;
     actors.hiyuki.chain = 6;
     actors.hiyuki.weaponRank = 5;
+    actors.hiyuki.hiyukiLiberationPoints = 9;
     actors.lucilla.chain = 99;
     actors.lucilla.weaponRank = 0;
     actors.suisui.chain = -2;
@@ -155,8 +156,35 @@ describe('浏览器存档迁移', () => {
       selectedRotationId: 'stable-3-iai',
       selectedPhase: 'stable',
     })!;
-    expect(saved.build.actors.hiyuki).toMatchObject({ chain: 6, weaponRank: 5 });
+    expect(saved.build.actors.hiyuki).toMatchObject({ chain: 6, weaponRank: 5, hiyukiLiberationPoints: 3 });
     expect(saved.build.actors.lucilla).toMatchObject({ chain: 6, weaponRank: 1 });
     expect(saved.build.actors.suisui).toMatchObject({ chain: 0, weaponRank: 3 });
+  });
+
+  it('旧存档未包含归刃点数时默认使用1点', () => {
+    const build = structuredClone(DEFAULT_BUILD) as unknown as Record<string, unknown>;
+    const actors = build.actors as Record<string, Record<string, unknown>>;
+    delete actors.hiyuki.hiyukiLiberationPoints;
+    const saved = normalizeSavedState({
+      schemaVersion: SAVE_SCHEMA_VERSION,
+      build,
+      rotations: ROTATIONS,
+      selectedRotationId: 'stable-3-iai',
+      selectedPhase: 'stable',
+    })!;
+    expect(saved.build.actors.hiyuki.hiyukiLiberationPoints).toBe(1);
+  });
+
+  it('归刃0点结算档位可以写入存档', () => {
+    const build = structuredClone(DEFAULT_BUILD);
+    build.actors.hiyuki.hiyukiLiberationPoints = 0;
+    const saved = normalizeSavedState({
+      schemaVersion: SAVE_SCHEMA_VERSION,
+      build,
+      rotations: ROTATIONS,
+      selectedRotationId: 'stable-3-iai',
+      selectedPhase: 'stable',
+    })!;
+    expect(saved.build.actors.hiyuki.hiyukiLiberationPoints).toBe(0);
   });
 });
