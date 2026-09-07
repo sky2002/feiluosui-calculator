@@ -19,6 +19,8 @@
   },
   "include": [
     "app/calculator-app.tsx",
+    "app/workbench/**/*.tsx",
+    "app/workbench/**/*.ts",
     "components/ui/badge.tsx",
     "components/ui/button.tsx",
     "components/ui/card.tsx",

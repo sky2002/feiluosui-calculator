@@ -1,5 +1,6 @@
+import { equippedRefinement } from '../data/weapons';
 import { ACTIONS } from '@/src/data/rotations';
-import { ACTORS, weaponRefinementValues } from '@/src/data/team';
+import { ACTORS, ACTOR_IDS, DEFAULT_BUILD } from '@/src/data/team';
 import type {
   ActionResourceAudit,
   ActorId,
@@ -9,7 +10,7 @@ import type {
   ScheduledAction,
 } from './types';
 
-const actorIds = Object.keys(ACTORS) as ActorId[];
+const actorIds = ACTOR_IDS;
 
 export function emptyResources(actorId: ActorId): ResourceVector {
   const cap = ACTORS[actorId].resources;
@@ -402,7 +403,7 @@ export function auditActionResources(
   energyRegen: Record<ActorId, number> = { hiyuki: 1, lucilla: 1, suisui: 1 },
   initialState?: Record<ActorId, ResourceVector>,
   initialIntroToken = false,
-  initialWeaponConcertoCooldownFrames = 0,
+  initialWeaponConcertoCooldownFrames: number | Record<ActorId, number> = 0,
   cycleFrames = rotationEndFrame(actions),
   initialPendingResourceEvents: PendingResourceEvent[] = [],
   build?: BuildConfig,
@@ -414,14 +415,14 @@ export function auditActionResources(
   const startState = cloneResourceState(state);
   const audits: ActionResourceAudit[] = [];
   let introToken = initialIntroToken;
-  let weaponConcertoReadyAt = Math.max(0, initialWeaponConcertoCooldownFrames);
+  const weaponConcertoReadyAt = Object.fromEntries(actorIds.map((id) => [id, typeof initialWeaponConcertoCooldownFrames === 'number'
+    ? (id === 'suisui' ? initialWeaponConcertoCooldownFrames : 0) : initialWeaponConcertoCooldownFrames[id]])) as Record<ActorId, number>;
   let suisuiChain3ReadyAt = Math.max(0, initialSuisuiChain3CooldownFrames);
   let suisuiChain3Token = initialSuisuiChain3Token;
   let hiyukiChain2SkillBonuses = Math.max(0, initialHiyukiChain2SkillBonuses);
   let previousValidActorId: ActorId | null = null;
   const suisuiChain = build?.actors.suisui.chain ?? 0;
-  const suisuiWeaponRank = build?.actors.suisui.weaponRank ?? 1;
-  const suisuiWeapon = weaponRefinementValues('suisui', suisuiWeaponRank);
+  const actorBuilds = (build ?? DEFAULT_BUILD).actors;
   const unlocked = new Set<string>();
   const pending: PendingResourceEvent[] = initialPendingResourceEvents
     .map((event) => ({ ...event, change: { ...event.change } }));
@@ -500,9 +501,11 @@ export function auditActionResources(
     if (valid) {
       if (previousValidActorId === 'suisui' && actorId !== 'suisui') suisuiChain3Token = false;
       if (requirements.requiresOutro) introToken = false;
-      if (action.key === 'suisui_liberation' && scheduled.startFrame >= weaponConcertoReadyAt) {
-        changes.push({ frameOffset: 1, label: `栖霞饮露R${suisuiWeaponRank}·回复${suisuiWeapon.concerto}点协奏（20秒ICD）`, concerto: suisuiWeapon.concerto });
-        weaponConcertoReadyAt = scheduled.startFrame + 1200;
+      const equipped = actorBuilds[actorId];
+      if (action.category === 'liberation' && equipped.weaponId === 'rosy-dew' && scheduled.startFrame >= weaponConcertoReadyAt[actorId]) {
+        const concerto = equippedRefinement(equipped).concerto;
+        changes.push({ frameOffset: 1, label: `栖霞饮露R${equipped.weaponRank}·回复${concerto}点协奏（20秒ICD）`, concerto });
+        weaponConcertoReadyAt[actorId] = scheduled.startFrame + 1200;
       }
       if (suisuiChain >= 3 && action.key === 'suisui_rain_skill') suisuiChain3Token = true;
       if (suisuiChain >= 3 && action.key === 'suisui_rain_ba4' && suisuiChain3Token) {
@@ -564,7 +567,7 @@ export function auditActionResources(
     state,
     introToken,
     pendingResourceEvents,
-    weaponConcertoCooldownFrames: Math.max(0, weaponConcertoReadyAt - cycleFrames),
+    weaponConcertoCooldownFrames: Object.fromEntries(actorIds.map((id) => [id, Math.max(0, weaponConcertoReadyAt[id] - cycleFrames)])) as Record<ActorId, number>,
     suisuiChain3CooldownFrames: Math.max(0, suisuiChain3ReadyAt - cycleFrames),
     suisuiChain3Token,
     hiyukiChain2SkillBonuses,

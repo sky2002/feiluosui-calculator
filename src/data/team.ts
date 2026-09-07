@@ -3,69 +3,9 @@ import type {
   BuildConfig,
   MainStatId,
   SubstatId,
-  WeaponRank,
 } from '@/src/domain/types';
 
-export const ACTORS = {
-  hiyuki: {
-    id: 1108,
-    name: '绯雪',
-    role: '主输出',
-    baseHp: 10300,
-    baseAttack: 462.5,
-    baseDefense: 1112.2202,
-    critRate: 0.05,
-    critDamage: 1.5,
-    inherentAttackPct: 0.12,
-    inherentHpPct: 0,
-    inherentCritRate: 0.08,
-    inherentHealing: 0,
-    weapon: { id: 21020086, name: '灼霜', baseAttack: 587.5, critRate: 0.243, attackPct: 0.12 },
-    sonata: '雪落无声之愿',
-    mainEcho: '共鸣回响·鸣式·虚造神型',
-    color: '#79c9ff',
-    resources: { resonanceEnergy: 125, concerto: 100, forte1: 300, forte2: 4, forte3: 3, forte4: 3, forteNames: ['心念/寒意', '武霜·居合', '淬寒·枯霜', '锻雪·归刃'] },
-  },
-  lucilla: {
-    id: 1109,
-    name: '洛瑟菈',
-    role: '霜渐辅助',
-    baseHp: 12237.5,
-    baseAttack: 375,
-    baseDefense: 1197.7756,
-    critRate: 0.05,
-    critDamage: 1.5,
-    inherentAttackPct: 0.12,
-    inherentHpPct: 0,
-    inherentCritRate: 0.08,
-    inherentHealing: 0,
-    weapon: { id: 21050086, name: '存帧', baseAttack: 587.5, critRate: 0.243, attackPct: 0.12 },
-    sonata: '雪落无声之愿',
-    mainEcho: '格洛犸图',
-    color: '#b995ff',
-    resources: { resonanceEnergy: 0, concerto: 100, forte1: 150, forte2: 10, forte3: 1, forte4: 3, forteNames: ['印象', '胶卷', '变焦', '照片'] },
-  },
-  suisui: {
-    id: 1110,
-    name: '穗穗',
-    role: '治疗 / 增伤',
-    baseHp: 16712.5,
-    baseAttack: 287.5,
-    baseDefense: 1099.998,
-    critRate: 0.05,
-    critDamage: 1.5,
-    inherentAttackPct: 0,
-    inherentHpPct: 0.12,
-    inherentCritRate: 0,
-    inherentHealing: 0.12,
-    weapon: { id: 21050096, name: '栖霞饮露', baseAttack: 412.5, energyRegen: 0.7704, hpPct: 0.12 },
-    sonata: '羽落空尘之歌',
-    mainEcho: '封庭械囿',
-    color: '#76e5c2',
-    resources: { resonanceEnergy: 175, concerto: 100, forte1: 120, forte2: 600, forte3: 3, forte4: 0, forteNames: ['水云息', '芳菲信', '翾舞', '—'] },
-  },
-} as const;
-
+export { ACTORS, ACTOR_IDS } from './characters';
 export const RESONANCE_CHAINS: Record<ActorId, Array<{ name: string; description: string }>> = {
   hiyuki: [
     { name: '不见春', description: '预求身普攻、重击、空中攻击与闪避反击的伤害倍率提升120%；见心使下一次预求身第1、2段各额外附加1次霜渐。' },
@@ -93,65 +33,8 @@ export const RESONANCE_CHAINS: Record<ActorId, Array<{ name: string; description
   ],
 };
 
-const WEAPON_REFINEMENT_TABLE = {
-  hiyuki: {
-    staticPct: [0.12, 0.15, 0.18, 0.21, 0.24],
-    selfAmplify: [0.28, 0.35, 0.42, 0.49, 0.56],
-    defIgnore: [0.1, 0.125, 0.15, 0.175, 0.2],
-    frostAmplify: [0.2, 0.25, 0.3, 0.35, 0.4],
-  },
-  lucilla: {
-    staticPct: [0.12, 0.15, 0.18, 0.21, 0.24],
-    selfDamageBonus: [0.3, 0.375, 0.45, 0.525, 0.6],
-    teamAttackPct: [0.24, 0.3, 0.36, 0.42, 0.48],
-  },
-  suisui: {
-    staticPct: [0.12, 0.15, 0.18, 0.21, 0.24],
-    concerto: [8, 10, 12, 14, 16],
-    teamAttackPct: [0.2, 0.25, 0.3, 0.35, 0.4],
-  },
-} as const;
-
-export interface WeaponRefinementValues {
-  staticPct: number;
-  selfAmplify: number;
-  defIgnore: number;
-  frostAmplify: number;
-  selfDamageBonus: number;
-  teamAttackPct: number;
-  concerto: number;
-}
-
-export function weaponRefinementValues(actorId: ActorId, rank: WeaponRank): WeaponRefinementValues {
-  const index = rank - 1;
-  if (actorId === 'hiyuki') return {
-    staticPct: WEAPON_REFINEMENT_TABLE.hiyuki.staticPct[index],
-    selfAmplify: WEAPON_REFINEMENT_TABLE.hiyuki.selfAmplify[index],
-    defIgnore: WEAPON_REFINEMENT_TABLE.hiyuki.defIgnore[index],
-    frostAmplify: WEAPON_REFINEMENT_TABLE.hiyuki.frostAmplify[index],
-    selfDamageBonus: 0, teamAttackPct: 0, concerto: 0,
-  };
-  if (actorId === 'lucilla') return {
-    staticPct: WEAPON_REFINEMENT_TABLE.lucilla.staticPct[index],
-    selfDamageBonus: WEAPON_REFINEMENT_TABLE.lucilla.selfDamageBonus[index],
-    teamAttackPct: WEAPON_REFINEMENT_TABLE.lucilla.teamAttackPct[index],
-    selfAmplify: 0, defIgnore: 0, frostAmplify: 0, concerto: 0,
-  };
-  return {
-    staticPct: WEAPON_REFINEMENT_TABLE.suisui.staticPct[index],
-    concerto: WEAPON_REFINEMENT_TABLE.suisui.concerto[index],
-    teamAttackPct: WEAPON_REFINEMENT_TABLE.suisui.teamAttackPct[index],
-    selfAmplify: 0, defIgnore: 0, frostAmplify: 0, selfDamageBonus: 0,
-  };
-}
-
-export function weaponRefinementDescription(actorId: ActorId, rank: WeaponRank) {
-  const values = weaponRefinementValues(actorId, rank);
-  const percent = (value: number) => Number((value * 100).toFixed(2));
-  if (actorId === 'hiyuki') return `攻击+${percent(values.staticPct)}%；附加霜渐后冷凝加深+${percent(values.selfAmplify)}%、解放无视防御${percent(values.defIgnore)}%、前台霜渐承伤+${percent(values.frostAmplify)}%。`;
-  if (actorId === 'lucilla') return `攻击+${percent(values.staticPct)}%；附加霜渐后自身冷凝+${percent(values.selfDamageBonus)}%、全队攻击+${percent(values.teamAttackPct)}%。`;
-  return `生命+${percent(values.staticPct)}%；施放解放回复${values.concerto}协奏；同时持有染雪色与生漪时全队攻击+${percent(values.teamAttackPct)}%。`;
-}
+// 武器数据独立于角色；此导出保留给既有公式用例。
+export { weaponRefinementValues, weaponRefinementDescription } from './weapons';
 
 export const MAIN_STAT_VALUES: Record<1 | 3 | 4, Partial<Record<MainStatId, number>>> = {
   4: { critRate: 0.22, critDamage: 0.44, healingBonus: 0.26, attackPct: 0.33, hpPct: 0.33 },
@@ -244,10 +127,11 @@ function communitySuisuiPieces() {
 
 export const DEFAULT_BUILD: BuildConfig = {
   schemaVersion: 1,
+  team: ['hiyuki', 'lucilla', 'suisui'],
   actors: {
-    hiyuki: { actorId: 'hiyuki', level: 90, skillLevel: 10, chain: 0, weaponRank: 1, hiyukiLiberationPoints: 1, echoes: communityDpsPieces('hiyuki', 'resonance_liberation_damage_bonus') },
-    lucilla: { actorId: 'lucilla', level: 90, skillLevel: 10, chain: 0, weaponRank: 1, echoes: communityDpsPieces('lucilla', 'normal_attack_damage_bonus') },
-    suisui: { actorId: 'suisui', level: 90, skillLevel: 10, chain: 0, weaponRank: 1, echoes: communitySuisuiPieces() },
+    hiyuki: { actorId: 'hiyuki', weaponId: 'blazing-frost', level: 90, skillLevel: 10, chain: 0, weaponRank: 1, hiyukiLiberationPoints: 1, echoes: communityDpsPieces('hiyuki', 'resonance_liberation_damage_bonus') },
+    lucilla: { actorId: 'lucilla', weaponId: 'captured-frames', level: 90, skillLevel: 10, chain: 0, weaponRank: 1, echoes: communityDpsPieces('lucilla', 'normal_attack_damage_bonus') },
+    suisui: { actorId: 'suisui', weaponId: 'rosy-dew', level: 90, skillLevel: 10, chain: 0, weaponRank: 1, echoes: communitySuisuiPieces() },
   },
   target: { level: 100, defense: 1592, resistance: 0.2, cost: 4, weaknessValue: 10000 },
   timing: { fps: 60, swapLockFrames: 19, sameActorReturnCdFrames: 60, safeCancelMarginFrames: 0 },

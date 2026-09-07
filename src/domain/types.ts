@@ -1,4 +1,7 @@
-export type ActorId = 'hiyuki' | 'lucilla' | 'suisui';
+import type { ActorId } from '../data/characters';
+import type { WeaponId } from '../data/weapons';
+export type { ActorId, WeaponId };
+export type TeamSlots = [ActorId, ActorId, ActorId];
 export type RotationId = 'stable-3-iai';
 export type DamageClass = 'direct' | 'frostbite' | 'harmony';
 export type EffectKind = 'buff' | 'debuff';
@@ -56,6 +59,7 @@ export interface ActorBuild {
   level: 90;
   skillLevel: 10;
   chain: ResonanceChain;
+  weaponId: WeaponId;
   weaponRank: WeaponRank;
   /** 预求我身·归刃本次选择消耗的锻雪点数；仅绯雪使用。 */
   hiyukiLiberationPoints?: HiyukiLiberationPoints;
@@ -64,6 +68,7 @@ export interface ActorBuild {
 
 export interface BuildConfig {
   schemaVersion: 1;
+  team: TeamSlots;
   actors: Record<ActorId, ActorBuild>;
   target: {
     level: 100;
@@ -171,6 +176,8 @@ export interface EffectModifier {
 }
 
 export interface EffectRule {
+  /** 此预设规则只在来源角色装备指定武器时生效。 */
+  requiredWeaponId?: WeaponId;
   id: string;
   label: string;
   sourceActorId: ActorId;
@@ -202,6 +209,11 @@ export interface RotationPreset {
 }
 
 export interface ActiveEffect {
+  /** 武器触发效果从实际上一轮的尾部继承。 */
+  carryAcrossCycle?: boolean;
+  /** 同名武器效果按组取最高值，不因佩戴者不同而叠加。 */
+  stackingKey?: string;
+  stackingValue?: number;
   id: string;
   label: string;
   sourceActorId: ActorId;
